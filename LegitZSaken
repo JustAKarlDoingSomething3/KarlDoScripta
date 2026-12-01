@@ -1,4 +1,4 @@
--- LegitSaken Hub v1.3 (Performance Optimized)
+-- LegitSaken Hub v1.5 (Info Fix + Performance Resolution)
 if getgenv().LegitSakenCleanup then
     pcall(getgenv().LegitSakenCleanup)
 end
@@ -655,7 +655,16 @@ NicknameReplacerEnabled=false,
 InfiniteCola=false,
 HitboxExpander=false,
 HitboxTargetMode="Distance",
-HitboxExpanderDistance=10
+HitboxExpanderDistance=10,
+
+-- Performance / Resolution
+PerfQualityEnabled=false,
+PerfQualityLevel=3, -- 1 (lowest/pixelated) .. 10 (max), 0 = Auto
+PerfLowResMode=false,
+PerfFpsCapEnabled=false,
+PerfFpsCap=60,
+PerfDisableShadows=false,
+PerfDisablePostFX=false
 }
 
 local D=getgenv().__LEGITSAKEN_UI_LIB
@@ -667,7 +676,7 @@ end
 local E=D.CreateWindow{
 Name="LegitSaken — Forsaken",
 Size=620,
-Version="version 1.3",
+Version="version 1.5",
 Theme="Cursed"
 }
 
@@ -1336,24 +1345,39 @@ local ab=E:AddCategory'Home'
 local ac=ab:AddTab('Info','Text')
 
 do
+-- Mini5 has no AddParagraph — use Section + Button(Name/Description) so Info is never blank
 ac:AddSection("Legit Saken Hub")
-pcall(function()
-	ac:AddParagraph(
-		"Recent Changelog (v1.3)",
-		"- Major performance optimization (no features removed)\n" ..
-		"- Throttled player tags / object tags / Jane Doe ESP (30-36 Hz)\n" ..
-		"- Throttled stamina/velocity state updates + early-outs\n" ..
-		"- Cached camera lookups; faster Hitbox Expander targeting\n" ..
-		"- Reduced busy-wait loops; safer when features are off\n" ..
-		"- Chance advanced predictions (v1.2) still fully working"
-	)
-end)
-pcall(function()
-	ac:AddParagraph(
-		"About",
-		"LegitSaken Hub for Forsaken.\nVersion 1.3 - Performance Optimized.\nAll features preserved."
-	)
-end)
+ac:AddButton{
+	Name="LegitSaken Hub",
+	Description="Forsaken script hub — all features in one place",
+	Callback=function() end
+}
+ac:AddButton{
+	Name="Version 1.5",
+	Description="Info fix + Performance / Resolution controls",
+	Callback=function() end
+}
+ac:AddSection("Changelog")
+ac:AddButton{
+	Name="v1.5 — Info & Performance",
+	Description="Fixed blank Info tab; added Misc Resolution / Quality settings",
+	Callback=function() end
+}
+ac:AddButton{
+	Name="v1.4 — Stamina Management",
+	Description="Sprint stops once at threshold; fixed Veeronica Sk8 speed flicker",
+	Callback=function() end
+}
+ac:AddButton{
+	Name="v1.3 — Optimization",
+	Description="Throttled ESP/tags/loops; less FPS drop with all features on",
+	Callback=function() end
+}
+ac:AddButton{
+	Name="v1.2 — Chance Predictions",
+	Description="Advanced velocity / juke / ping-adaptive aim predictions",
+	Callback=function() end
+}
 end
 
 local ad=E:AddCategory'Main'
@@ -1469,9 +1493,30 @@ local function ForceStopSprint()
 if af then
 af.IsSprinting=false
 if af.__sprintedEvent then
-af.__sprintedEvent:Fire(false)
+pcall(function() af.__sprintedEvent:Fire(false) end)
 end
 end
+end
+
+-- Detect Veeronica actively skating so we do not fight Sk8 speed
+local function isLocalSkating()
+	local char = r.Character
+	if not char then return false end
+	if char.Name == "Veeronica" or (char:GetAttribute("CharacterName") == "Veeronica") then
+		if char:GetAttribute("IsSkating") == true then return true end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local anim = hum and hum:FindFirstChildOfClass("Animator")
+		if anim then
+			for _, track in ipairs(anim:GetPlayingAnimationTracks()) do
+				local id = track.Animation and tostring(track.Animation.AnimationId) or ""
+				local name = (track.Animation and track.Animation.Name or track.Name or ""):lower()
+				if name:find("sk8") or name:find("skate") or id:find("Sk8") then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 local function UpdateModuleStats()
@@ -1497,11 +1542,18 @@ end
 return
 end
 
+-- While skating, do not override SprintSpeed / BaseSpeed (causes half-speed flicker)
+local skating = isLocalSkating()
+
 if V.MaxStamina.Enabled then ApplyStat("MaxStamina",tonumber(V.MaxStamina.Value))else RestoreStat"MaxStamina"end
 if V.MinStamina.Enabled then ApplyStat("MinStamina",tonumber(V.MinStamina.Value))else RestoreStat"MinStamina"end
 if V.StaminaGain.Enabled then ApplyStat("StaminaGain",tonumber(V.StaminaGain.Value))else RestoreStat"StaminaGain"end
 if V.StaminaLoss.Enabled then ApplyStat("StaminaLoss",tonumber(V.StaminaLoss.Value))else RestoreStat"StaminaLoss"end
-if V.SprintSpeed.Enabled then ApplyStat("SprintSpeed",tonumber(V.SprintSpeed.Value))else RestoreStat"SprintSpeed"end
+if skating then
+	RestoreStat"SprintSpeed"
+else
+	if V.SprintSpeed.Enabled then ApplyStat("SprintSpeed",tonumber(V.SprintSpeed.Value))else RestoreStat"SprintSpeed"end
+end
 local W=T:FindFirstChildOfClass"Humanoid"
 if W then
 
@@ -1513,7 +1565,13 @@ end
 
 ag.OriginalBaseSpeed=ag.OriginalBaseSpeed or tonumber(W:GetAttribute"BaseSpeed")
 local X=ag.OriginalBaseSpeed
-if X and V.BaseSpeed.Enabled then
+if skating then
+	-- Keep original base speed while on Sk8
+	if X and ag.BaseSpeedApplied then
+		W:SetAttribute("BaseSpeed", X)
+		ag.BaseSpeedApplied=false
+	end
+elseif X and V.BaseSpeed.Enabled then
 W:SetAttribute("BaseSpeed",tonumber(V.BaseSpeed.Value)or X)
 ag.BaseSpeedApplied=true
 elseif ag.BaseSpeedApplied then
@@ -1529,6 +1587,10 @@ else
 RestoreStat"StaminaLossDisabled"
 end
 end
+
+-- Edge-triggered stamina management (stop sprint ONCE when crossing threshold)
+ag.Management.WasBelow = ag.Management.WasBelow or false
+ag.Management.LastStopAt = ag.Management.LastStopAt or 0
 
 local function UpdateSystemState()
 UpdateModuleStats()
@@ -1546,6 +1608,7 @@ ah=r.CharacterAdded:Connect(function(U)
 task.wait(1)
 M=U
 SaveOriginalStats()
+ag.Management.WasBelow = false
 UpdateModuleStats()
 end)
 elseif not T and ah then
@@ -1558,33 +1621,60 @@ if U and not ai then
 ai=true
 task.spawn(function()
 while ai do
-task.wait(0.1)
+task.wait(0.12)
 if not af then continue end
 
 local V=af.Stamina or 100
 local W=af.MaxStamina or 100
+if W <= 0 then W = 100 end
 
 if ag.Staff.InfStamina then
 af.Stamina=W
 end
 
 if ag.Management.Enabled then
-local X=(V/W)*100
-if X<=ag.Management.ThresholdPercent then
-ApplyStat("BindsEnabled",false)
-ForceStopSprint()
+local pct = (V / W) * 100
+local threshold = tonumber(ag.Management.ThresholdPercent) or 20
+local below = pct <= threshold
+local skating = isLocalSkating()
+
+if below then
+	-- Only force-stop ONCE when first crossing below threshold (not every tick)
+	if not ag.Management.WasBelow then
+		ag.Management.WasBelow = true
+		ag.Management.LastStopAt = os.clock()
+		-- Do not interrupt Veeronica Sk8 with force-stop / bind disable
+		if not skating then
+			ForceStopSprint()
+			-- Brief bind disable so the current sprint ends, then re-enable
+			-- so the player can sprint again after recovering or choosing to
+			ApplyStat("BindsEnabled", false)
+			task.delay(0.35, function()
+				if af and ag.Management.Enabled then
+					ApplyStat("BindsEnabled", true)
+				end
+			end)
+		end
+	end
+	-- While below threshold: do NOT keep calling ForceStopSprint every loop
+	-- and do NOT leave BindsEnabled permanently false (that caused speed flicker)
 else
-ApplyStat("BindsEnabled",true)
+	-- Recovered above threshold — allow a fresh stop next time
+	if ag.Management.WasBelow then
+		ag.Management.WasBelow = false
+		ApplyStat("BindsEnabled", true)
+	end
 end
 end
 end
-ForceStopSprint()
-ApplyStat("BindsEnabled",true)
+-- Cleanup when management loop ends
+ag.Management.WasBelow = false
+ApplyStat("BindsEnabled", true)
 end)
 elseif not U and ai then
 ai=false
-ForceStopSprint()
-ApplyStat("BindsEnabled",true)
+ag.Management.WasBelow = false
+ApplyStat("BindsEnabled", true)
 end
 end
 
@@ -17165,6 +17255,227 @@ end
 local ay=E:AddCategory'Misc'
 
 task.wait()
+
+-- ========== Performance / Resolution (FPS) ==========
+local aPerf = ay:AddTab('Performance','Settings')
+do
+	local Lighting = game:GetService("Lighting")
+	local UserGameSettings = UserSettings():GetService("UserGameSettings")
+
+	local function applyQualityLevel(level)
+		-- level: 0 = Auto, 1-10 = fixed quality (1 = lowest / more pixelated, better FPS)
+		pcall(function()
+			if level == 0 then
+				UserGameSettings.SavedQualityLevel = Enum.SavedQualitySetting.Automatic
+			else
+				local n = math.clamp(math.floor(tonumber(level) or 3), 1, 10)
+				-- QualityLevel1 .. QualityLevel10
+				local enumName = "QualityLevel" .. tostring(n)
+				local eq = Enum.SavedQualitySetting[enumName]
+				if eq then
+					UserGameSettings.SavedQualityLevel = eq
+				end
+			end
+		end)
+		pcall(function()
+			local n = (level == 0) and 0 or math.clamp(math.floor(tonumber(level) or 3), 1, 10)
+			if n == 0 then
+				settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
+			else
+				local ql = Enum.QualityLevel["Level0" .. tostring(n)] or Enum.QualityLevel["Level" .. tostring(n)]
+				if ql then
+					settings().Rendering.QualityLevel = ql
+				else
+					-- fallback numeric
+					settings().Rendering.QualityLevel = n
+				end
+			end
+		end)
+	end
+
+	local function applyLowResMode(on)
+		C.PerfLowResMode = on
+		if on then
+			-- Lowest quality = more blocky/pixelated look + higher FPS
+			applyQualityLevel(1)
+			pcall(function()
+				settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+			end)
+			pcall(function()
+				settings().Rendering.EditQualityLevel = Enum.QualityLevel.Level01
+			end)
+			-- Soften expensive lighting while low-res is on
+			pcall(function()
+				if not C._perfSavedLighting then
+					C._perfSavedLighting = {
+						GlobalShadows = Lighting.GlobalShadows,
+						Technology = Lighting.Technology,
+					}
+				end
+				Lighting.GlobalShadows = false
+			end)
+		else
+			-- Restore quality to slider / auto
+			if C.PerfQualityEnabled then
+				applyQualityLevel(C.PerfQualityLevel or 3)
+			else
+				applyQualityLevel(0)
+			end
+			pcall(function()
+				if C._perfSavedLighting then
+					Lighting.GlobalShadows = C._perfSavedLighting.GlobalShadows
+				end
+			end)
+		end
+	end
+
+	local function applyFpsCap()
+		if C.PerfFpsCapEnabled and type(setfpscap) == "function" then
+			pcall(setfpscap, math.clamp(tonumber(C.PerfFpsCap) or 60, 15, 240))
+		elseif type(setfpscap) == "function" then
+			-- 0 / very high = uncapped on many executors
+			pcall(setfpscap, 0)
+		end
+	end
+
+	local function applyShadows(off)
+		C.PerfDisableShadows = off
+		pcall(function()
+			if not C._perfSavedLighting then
+				C._perfSavedLighting = { GlobalShadows = Lighting.GlobalShadows }
+			end
+			if off then
+				Lighting.GlobalShadows = false
+			elseif not C.PerfLowResMode then
+				Lighting.GlobalShadows = (C._perfSavedLighting and C._perfSavedLighting.GlobalShadows) ~= false
+			end
+		end)
+	end
+
+	local function applyPostFX(off)
+		C.PerfDisablePostFX = off
+		pcall(function()
+			for _, effect in ipairs(Lighting:GetChildren()) do
+				if effect:IsA("BloomEffect") or effect:IsA("BlurEffect") or effect:IsA("ColorCorrectionEffect")
+					or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") then
+					if off then
+						if effect:GetAttribute("_ls_was_enabled") == nil then
+							effect:SetAttribute("_ls_was_enabled", effect.Enabled)
+						end
+						effect.Enabled = false
+					else
+						local was = effect:GetAttribute("_ls_was_enabled")
+						if was ~= nil then
+							effect.Enabled = was
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	aPerf:AddSection("Resolution / Quality")
+	aPerf:AddButton{
+		Name="How this works",
+		Description="Lower quality = more pixelated look and usually higher FPS",
+		Callback=function() end
+	}
+
+	aPerf:AddToggle{
+		Name="Enable Quality Override",
+		Description="Apply the quality level below (disable for Roblox Auto)",
+		Default=C.PerfQualityEnabled,
+		Callback=function(v)
+			C.PerfQualityEnabled = v
+			if v then
+				applyQualityLevel(C.PerfQualityLevel or 3)
+			else
+				if not C.PerfLowResMode then
+					applyQualityLevel(0)
+				end
+			end
+		end
+	}
+
+	aPerf:AddSlider{
+		Name="Quality Level (1=lowest)",
+		Description="1 = pixelated / best FPS, 10 = highest quality",
+		Min=1,
+		Max=10,
+		Default=tonumber(C.PerfQualityLevel) or 3,
+		Callback=function(v)
+			C.PerfQualityLevel = math.clamp(math.floor(tonumber(v) or 3), 1, 10)
+			if C.PerfQualityEnabled and not C.PerfLowResMode then
+				applyQualityLevel(C.PerfQualityLevel)
+			end
+		end
+	}
+
+	aPerf:AddToggle{
+		Name="Low Resolution Mode",
+		Description="Force lowest quality + lighter lighting (pixelated, smoother FPS)",
+		Default=C.PerfLowResMode,
+		Callback=function(v)
+			applyLowResMode(v)
+		end
+	}
+
+	aPerf:AddSection("Extra FPS options")
+	aPerf:AddToggle{
+		Name="Disable Shadows",
+		Description="Turns off global shadows for better FPS",
+		Default=C.PerfDisableShadows,
+		Callback=function(v)
+			applyShadows(v)
+		end
+	}
+
+	aPerf:AddToggle{
+		Name="Disable Post-Processing",
+		Description="Disables bloom/blur/color correction effects",
+		Default=C.PerfDisablePostFX,
+		Callback=function(v)
+			applyPostFX(v)
+		end
+	}
+
+	aPerf:AddToggle{
+		Name="Enable FPS Cap",
+		Description="Uses executor setfpscap if available",
+		Default=C.PerfFpsCapEnabled,
+		Callback=function(v)
+			C.PerfFpsCapEnabled = v
+			applyFpsCap()
+		end
+	}
+
+	aPerf:AddSlider{
+		Name="FPS Cap Value",
+		Description="Target FPS when FPS Cap is enabled",
+		Min=15,
+		Max=240,
+		Default=tonumber(C.PerfFpsCap) or 60,
+		Callback=function(v)
+			C.PerfFpsCap = math.clamp(math.floor(tonumber(v) or 60), 15, 240)
+			if C.PerfFpsCapEnabled then
+				applyFpsCap()
+			end
+		end
+	}
+
+	-- Apply saved settings on load
+	task.defer(function()
+		if C.PerfLowResMode then
+			applyLowResMode(true)
+		elseif C.PerfQualityEnabled then
+			applyQualityLevel(C.PerfQualityLevel or 3)
+		end
+		if C.PerfDisableShadows then applyShadows(true) end
+		if C.PerfDisablePostFX then applyPostFX(true) end
+		if C.PerfFpsCapEnabled then applyFpsCap() end
+	end)
+end
+
 local az=ay:AddTab('Fun','Fun')
 do
 
