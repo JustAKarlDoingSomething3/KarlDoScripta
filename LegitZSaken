@@ -488,6 +488,7 @@ AutoGhostRiddles=true,
 
 DisableOutline=0,
 HFillTransparency=0.8,
+HOutlineTransparency=0,
 KillerEsp=false,
 PlayersTagsEsp=false,
 ObjectsTagsEsp=false,
@@ -1129,7 +1130,14 @@ local ab=E:AddCategory'Home'
 local ac=ab:AddTab('Info','Text')
 
 do
-loadRemote("https://raw.githubusercontent.com/zxcursedsocute/Forsaken-Script/refs/heads/main/info2.txt",{ac,E},function()ac:AddParagraph("Error","Failed to load info section")end)
+ac:AddSection("Legit Saken Hub")
+ac:AddParagraph(
+"Recent Changelog (v1.1)",
+"• Replaced Info tab with Legit Saken Hub & Changelog\n" ..
+"• Added Highlight Outline Transparency slider for player aura lines\n" ..
+"• Increased Music Global Custom Volume slider range to 0.0 - 5.0\n" ..
+"• Optimized idle loops & Highlight refreshes to reduce FPS lag"
+)
 end
 
 local ad=E:AddCategory'Main'
@@ -2101,8 +2109,8 @@ end
 
 al.FillColor=ak
 al.OutlineColor=ak
-al.FillTransparency=C.HFillTransparency or 0.5
-al.OutlineTransparency=C.DisableOutline or 0
+al.FillTransparency=C.HFillTransparency or 0.8
+al.OutlineTransparency=(C.HOutlineTransparency ~= nil and C.HOutlineTransparency) or C.DisableOutline or 0
 al.DepthMode=Enum.HighlightDepthMode.AlwaysOnTop
 end
 
@@ -6032,13 +6040,56 @@ end
 
 ag:AddSection"Settings"
 
+local function UpdateAllHighlightTransparencies()
+local fillT=C.HFillTransparency or 0.8
+local outT=(C.HOutlineTransparency ~= nil and C.HOutlineTransparency) or C.DisableOutline or 0
+local playersFolder=b.Players
+if playersFolder then
+for _,groupName in ipairs{"Survivors","Killers"}do
+local grp=playersFolder:FindFirstChild(groupName)
+if grp then
+for _,mdl in ipairs(grp:GetChildren())do
+local hl=mdl:FindFirstChild"External_Protected_HL"or mdl:FindFirstChildOfClass"Highlight"
+if hl then
+hl.FillTransparency=fillT
+hl.OutlineTransparency=outT
+end
+end
+end
+end
+end
+if B then
+for _,desc in ipairs(B:GetDescendants())do
+if desc:IsA"Highlight"and(desc.Name=="External_Protected_HL"or desc.Name=="Highlight")then
+desc.FillTransparency=fillT
+desc.OutlineTransparency=outT
+end
+end
+end
+end
+
 ag:AddSlider{
 Name='Highlight Transparency',
 Min=0,
 Max=1,
 Default=C.HFillTransparency or 0.8,
+Increment=0.05,
 Callback=function(M)
 C.HFillTransparency=M
+UpdateAllHighlightTransparencies()
+end
+}
+
+ag:AddSlider{
+Name='Highlight Outline Transparency',
+Min=0,
+Max=1,
+Default=C.HOutlineTransparency or 0,
+Increment=0.05,
+Callback=function(M)
+C.HOutlineTransparency=M
+C.DisableOutline=M
+UpdateAllHighlightTransparencies()
 end
 }
 
@@ -15587,19 +15638,23 @@ Callback=function(aN)
 C.SeeGhost=aN
 if aN then
 refreshGhostVisibility()
+if not o.GhostScan then
+o.GhostScan=f.Heartbeat:Connect(function()
+local aO=os.clock()
+if aO<(o.GhostScanNext or 0)then return end
+o.GhostScanNext=aO+1
+refreshGhostVisibility()
+end)
+end
 else
+if o.GhostScan then
+o.GhostScan:Disconnect()
+o.GhostScan=nil
+end
 for aO in pairs(aM)do hideGhostPart(aO)end
 end
 end
 }
-
-o.GhostScan=f.Heartbeat:Connect(function()
-if not C.SeeGhost then return end
-local aN=os.clock()
-if aN<(o.GhostScanNext or 0)then return end
-o.GhostScanNext=aN+1
-refreshGhostVisibility()
-end)
 
 
 local aN={
@@ -18918,7 +18973,7 @@ end
 
 aK:AddSlider{
 Name="Global Custom Volume",
-Min=0,Max=1,Default=0.4,Increment=0.05,
+Min=0,Max=5,Default=1.0,Increment=0.1,
 Callback=function(aU)
 aL=aU
 if aM then
