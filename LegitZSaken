@@ -1337,15 +1337,23 @@ local ac=ab:AddTab('Info','Text')
 
 do
 ac:AddSection("Legit Saken Hub")
-ac:AddParagraph(
-"Recent Changelog (v1.3)",
-"• Major performance optimization pass to reduce FPS drops (no features removed)\n" ..
-"• Throttled player tags, object tags, and Jane Doe ESP drawing to ~30-36 Hz\n" ..
-"• Throttled player stamina/velocity state updates; early-out for invalid targets\n" ..
-"• Cached camera lookups; optimized Hitbox Expander target search (uses roster)\n" ..
-"• Reduced busy-wait loops; safer conditional execution when features are off\n" ..
-"• Chance advanced predictions from v1.2 retained and still fully functional"
-)
+pcall(function()
+	ac:AddParagraph(
+		"Recent Changelog (v1.3)",
+		"- Major performance optimization (no features removed)\n" ..
+		"- Throttled player tags / object tags / Jane Doe ESP (30-36 Hz)\n" ..
+		"- Throttled stamina/velocity state updates + early-outs\n" ..
+		"- Cached camera lookups; faster Hitbox Expander targeting\n" ..
+		"- Reduced busy-wait loops; safer when features are off\n" ..
+		"- Chance advanced predictions (v1.2) still fully working"
+	)
+end)
+pcall(function()
+	ac:AddParagraph(
+		"About",
+		"LegitSaken Hub for Forsaken.\nVersion 1.3 - Performance Optimized.\nAll features preserved."
+	)
+end)
 end
 
 local ad=E:AddCategory'Main'
