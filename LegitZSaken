@@ -1,4 +1,4 @@
--- LegitSaken Hub v1.0 (Optimized & Stabilized)
+-- LegitSaken Hub v1.3 (Performance Optimized)
 if getgenv().LegitSakenCleanup then
     pcall(getgenv().LegitSakenCleanup)
 end
@@ -57,8 +57,35 @@ o.core=true
 
 local p=c.LocalPlayer
 
-
-
+-- Lightweight performance helpers (reduce FPS impact without removing features)
+o.perf = o.perf or {
+	tagUpdateInterval = 1/36,      -- ~36 Hz for player tags (smooth but cheaper than 60)
+	objectTagInterval = 1/30,      -- ~30 Hz for world object tags
+	stateUpdateInterval = 1/45,    -- stamina/velocity state
+	espRefreshInterval = 0.75,     -- periodic ESP hygiene
+	lastTagUpdate = 0,
+	lastObjectTagUpdate = 0,
+	lastStateUpdate = 0,
+	lastEspHygiene = 0,
+	cachedCam = nil,
+	cachedCamT = 0,
+}
+function o.getCam()
+	local now = os.clock()
+	if o.perf.cachedCam and (now - o.perf.cachedCamT) < 0.5 and o.perf.cachedCam.Parent then
+		return o.perf.cachedCam
+	end
+	o.perf.cachedCam = workspace.CurrentCamera
+	o.perf.cachedCamT = now
+	return o.perf.cachedCam
+end
+function o.shouldRun(intervalKey, interval)
+	local now = os.clock()
+	local last = o.perf[intervalKey] or 0
+	if (now - last) < interval then return false end
+	o.perf[intervalKey] = now
+	return true
+end
 
 function o.make(q,r,s)
 local t=Instance.new(q)
@@ -575,6 +602,10 @@ AutoCoinFlip=false,
 Shoot_Aim_helper=false,
 Shoot_Aim_helper_method="HumanoidRoot Lock",
 Shoot_Aim_helper_look_loock=1.6,
+Shoot_Aim_AdvancedPred=true,
+Shoot_Aim_PredStrength=1.0,
+Shoot_Aim_PingAdaptive=true,
+Shoot_360_Spin=false,
 GhostShoot=false,
 AutoTrick=false,
 AutoEatChicken=false,
@@ -636,7 +667,7 @@ end
 local E=D.CreateWindow{
 Name="LegitSaken — Forsaken",
 Size=620,
-Version="version 1.0",
+Version="version 1.3",
 Theme="Cursed"
 }
 
@@ -910,15 +941,182 @@ end
 end
 
 
+-- Advanced prediction tracker (used by Chance Shoot Aim)
+local predTracker = {
+	target = nil,
+	lastPos = nil,
+	vel = Vector3.zero,
+	prevVel = Vector3.zero,
+	accel = Vector3.zero,
+	turnRate = 0,
+	jukeIntensity = 0,
+	coherence = 1,
+	predPos = Vector3.zero,
+	valid = false,
+	lastUpdate = 0,
+}
+
+local function getPingSec()
+	local ok, p = pcall(function() return r:GetNetworkPing() end)
+	if ok and type(p) == "number" and p > 0 and p < 5 then
+		return p
+	end
+	return 0.05
+end
+
+local function rotateXZ(vec, angleRad)
+	local c, s = math.cos(angleRad), math.sin(angleRad)
+	return Vector3.new(vec.X * c - vec.Z * s, vec.Y, vec.X * s + vec.Z * c)
+end
+
+local function updateAdvancedPrediction(hrp, tHrp, tHum, dt)
+	local safeDt = math.clamp(dt or (1/60), 1/240, 0.1)
+	local tPos = tHrp.Position
+	local dist = (tPos - hrp.Position).Magnitude
+
+	if predTracker.target ~= tHrp then
+		predTracker.target = tHrp
+		predTracker.lastPos = tPos
+		predTracker.vel = Vector3.zero
+		predTracker.prevVel = Vector3.zero
+		predTracker.accel = Vector3.zero
+		predTracker.turnRate = 0
+		predTracker.jukeIntensity = 0
+		predTracker.coherence = 1
+		predTracker.predPos = tPos
+		predTracker.valid = true
+		predTracker.lastUpdate = os.clock()
+		return tPos
+	end
+
+	local dispVel = predTracker.lastPos and ((tPos - predTracker.lastPos) / safeDt) or Vector3.zero
+	predTracker.lastPos = tPos
+
+	local pVel = tHrp.AssemblyLinearVelocity
+	local moveVel = tHum and (tHum.MoveDirection * tHum.WalkSpeed) or Vector3.zero
+
+	local bestVel = pVel
+	if dispVel.Magnitude > bestVel.Magnitude and dispVel.Magnitude < 220 then
+		bestVel = dispVel
+	end
+	if moveVel.Magnitude > bestVel.Magnitude * 0.85 then
+		bestVel = (bestVel.Magnitude > 0.2) and (bestVel * 0.55 + moveVel * 0.45) or moveVel
+	end
+
+	local flatVel = Vector3.new(bestVel.X, 0, bestVel.Z)
+	local speed = flatVel.Magnitude
+
+	local pingSec = getPingSec()
+	local leadMult = 1.0
+	local extraLatency = 0
+	if C.Shoot_Aim_PingAdaptive then
+		local pingMs = pingSec * 1000
+		leadMult = math.clamp(0.75 + ((pingMs - 30) / 300), 0.75, 1.55)
+		extraLatency = math.clamp((pingMs - 45) * 0.00045, 0, 0.14)
+	end
+	local strength = math.clamp(tonumber(C.Shoot_Aim_PredStrength) or 1.0, 0.2, 2.5)
+
+	if speed < 0.35 then
+		predTracker.vel = predTracker.vel:Lerp(Vector3.zero, math.clamp(safeDt * 22, 0, 1))
+		predTracker.accel = Vector3.zero
+		predTracker.turnRate = 0
+		predTracker.jukeIntensity = math.max(0, predTracker.jukeIntensity - safeDt * 4)
+		predTracker.coherence = 1
+		predTracker.predPos = tPos + predTracker.vel * 0.02
+		predTracker.valid = true
+		return predTracker.predPos
+	end
+
+	local oldSpeed = predTracker.vel.Magnitude
+	local instTurn = 0
+	if oldSpeed > 1.0 and speed > 1.0 then
+		local uOld = predTracker.vel.Unit
+		local uNew = flatVel.Unit
+		local dot = math.clamp(uOld:Dot(uNew), -1, 1)
+		local crossY = uOld.X * uNew.Z - uOld.Z * uNew.X
+		local signedAngle = math.atan2(crossY, dot)
+		instTurn = math.clamp(signedAngle / safeDt, -14, 14)
+
+		local speedJump = math.abs(speed - oldSpeed) / math.max(oldSpeed, 4)
+		local rawJuke = math.clamp((math.abs(signedAngle) / 0.65) + (speedJump * 0.5), 0, 1)
+		if rawJuke > predTracker.jukeIntensity then
+			predTracker.jukeIntensity = rawJuke
+		else
+			predTracker.jukeIntensity = math.max(0, predTracker.jukeIntensity - safeDt * 2.6)
+		end
+
+		local targetCoh = math.clamp((dot + 1) * 0.5, 0.15, 1)
+		predTracker.coherence += (targetCoh - predTracker.coherence) * math.clamp(safeDt * 16, 0, 1)
+	else
+		predTracker.jukeIntensity = math.max(0, predTracker.jukeIntensity - safeDt * 3)
+		predTracker.coherence = math.clamp(predTracker.coherence + safeDt * 4, 0.3, 1)
+	end
+
+	predTracker.prevVel = predTracker.vel
+	local speedAdaptRate = math.clamp(12 + (speed * 0.35), 8, 32)
+	if predTracker.jukeIntensity > 0.45 then
+		speedAdaptRate = math.max(speedAdaptRate, 20)
+	end
+	predTracker.vel = predTracker.vel:Lerp(flatVel, math.clamp(safeDt * speedAdaptRate, 0.12, 1))
+	predTracker.turnRate = predTracker.turnRate + (instTurn - predTracker.turnRate) * math.clamp(safeDt * 12, 0, 1)
+
+	local instAccel = (predTracker.vel - predTracker.prevVel) / safeDt
+	predTracker.accel = predTracker.accel:Lerp(instAccel, math.clamp(safeDt * 12, 0, 1))
+
+	-- Projectile / lock time of flight approximation (Chance shoot is fast)
+	local projSpeed = 160
+	local tof = ((dist / projSpeed) + pingSec + extraLatency) * leadMult * strength
+
+	local linearPos = tPos
+	local curvedPos = tPos
+	for _ = 1, 2 do
+		local probeDist = ((linearPos + curvedPos) * 0.5 - hrp.Position).Magnitude
+		tof = ((probeDist / projSpeed) + pingSec + extraLatency) * leadMult * strength
+
+		local accelWeight = (predTracker.coherence * 0.45) * (1 - predTracker.jukeIntensity * 0.6)
+		linearPos = tPos + (predTracker.vel * tof) + (0.5 * predTracker.accel * (tof ^ 2) * accelWeight)
+
+		if math.abs(predTracker.turnRate) > 0.25 and predTracker.vel.Magnitude > 1.5 then
+			local steps = 5
+			local stepDt = tof / steps
+			local simPos = tPos
+			local simVel = predTracker.vel
+			local dampedTurn = predTracker.turnRate * math.clamp(1 - (tof * 0.35), 0.25, 1)
+			for _ = 1, steps do
+				simVel = rotateXZ(simVel, dampedTurn * stepDt)
+				simPos += simVel * stepDt
+			end
+			curvedPos = simPos
+		else
+			curvedPos = linearPos
+		end
+	end
+
+	local curveBlend = math.clamp(predTracker.jukeIntensity * 0.65, 0, 0.85)
+	local finalPos = linearPos:Lerp(curvedPos, curveBlend)
+
+	local speedAllowance = math.clamp(speed * 0.65 * leadMult, 2, 28)
+	local maxOffset = math.clamp((dist * 0.75 + speedAllowance * 0.35) * leadMult * strength, 1.5, 42.0)
+	local offset = finalPos - tPos
+	if offset.Magnitude > maxOffset then
+		finalPos = tPos + offset.Unit * maxOffset
+	end
+
+	predTracker.predPos = finalPos
+	predTracker.valid = true
+	predTracker.lastUpdate = os.clock()
+	return finalPos
+end
+
 local function startUnifiedRotation(L,M,N)
 stopUnifiedRotation(L)
 
 local O=(L=="Shoot")
-local P=O and 120 or 50
-local Q=O and 0.25 or 0.7
-local R=O and(1.3888888888888888E-2)or 0.35
+local P=O and 130 or 50
+local Q=O and 0.32 or 0.7
+local R=O and 0.12 or 0.35 -- fallback simple lead if advanced pred is off
 
-K[L]=f.RenderStepped:Connect(function()
+K[L]=f.RenderStepped:Connect(function(dt)
 
 local S=GetMyRoot()
 local T=workspace.CurrentCamera
@@ -928,6 +1126,7 @@ if not S or not T then return end
 local U
 local V=P
 local W=Vector3.zero
+local tHum = nil
 
 if N and N.Parent then
 local X=N:FindFirstChild"HumanoidRootPart"
@@ -937,6 +1136,7 @@ local Z=(X.Position-S.Position).Magnitude
 if Z<=P then
 U,V=X,Z
 W=X.AssemblyLinearVelocity
+tHum = Y
 end
 end
 end
@@ -950,6 +1150,7 @@ if _<V then
 V=_
 U=Z
 local aa=Y:FindFirstChild"Humanoid"
+tHum = aa
 W=aa and(aa.MoveDirection*aa.WalkSpeed)
 or Z.AssemblyLinearVelocity
 end
@@ -961,9 +1162,14 @@ if not U then return end
 
 local aa=U.Position
 if O then
-aa+=W*(V*R)
+	-- Chance Shoot uses advanced predictions when enabled
+	if C.Shoot_Aim_AdvancedPred ~= false then
+		aa = updateAdvancedPrediction(S, U, tHum, dt)
+	else
+		aa += W * (V * R)
+	end
 else
-aa+=W*R
+	aa += W * R
 end
 
 local X=aa-S.Position
@@ -1132,11 +1338,13 @@ local ac=ab:AddTab('Info','Text')
 do
 ac:AddSection("Legit Saken Hub")
 ac:AddParagraph(
-"Recent Changelog (v1.1)",
-"• Replaced Info tab with Legit Saken Hub & Changelog\n" ..
-"• Added Highlight Outline Transparency slider for player aura lines\n" ..
-"• Increased Music Global Custom Volume slider range to 0.0 - 5.0\n" ..
-"• Optimized idle loops & Highlight refreshes to reduce FPS lag"
+"Recent Changelog (v1.3)",
+"• Major performance optimization pass to reduce FPS drops (no features removed)\n" ..
+"• Throttled player tags, object tags, and Jane Doe ESP drawing to ~30-36 Hz\n" ..
+"• Throttled player stamina/velocity state updates; early-out for invalid targets\n" ..
+"• Cached camera lookups; optimized Hitbox Expander target search (uses roster)\n" ..
+"• Reduced busy-wait loops; safer conditional execution when features are off\n" ..
+"• Chance advanced predictions from v1.2 retained and still fully functional"
 )
 end
 
@@ -2348,11 +2556,18 @@ end
 end
 end
 
-local function updateLoop()
+local _janeEspAcc = 0
+local function updateLoop(dt)
+_janeEspAcc = _janeEspAcc + (dt or 0.016)
+if _janeEspAcc < 0.033 then return end -- ~30 Hz
+_janeEspAcc = 0
+
+local cam = o.getCam and o.getCam() or t
+if not cam then return end
 
 for al,am in pairs(activeDocs)do
 if al and al.Parent then
-local an,ao=t:WorldToViewportPoint(al.Position)
+local an,ao=cam:WorldToViewportPoint(al.Position)
 
 if ao then
 am.Position=Vector2.new(an.X,an.Y)
@@ -2953,7 +3168,11 @@ if not aG:FindFirstChildOfClass"UICorner"then Instance.new("UICorner",aG).Corner
 aF:SetAttribute("ExpiresAt",os.clock()+1.5)
 
 if not o.ThreatCleanupConnection then
-o.ThreatCleanupConnection=f.Heartbeat:Connect(function()
+local _threatAcc = 0
+o.ThreatCleanupConnection=f.Heartbeat:Connect(function(dt)
+_threatAcc = _threatAcc + (dt or 0.016)
+if _threatAcc < 0.2 then return end -- check ~5 times/sec is enough
+_threatAcc = 0
 local aH=get_gui_parent():FindFirstChild"LegitsakenThreatWarning"
 if not aH then return end
 local L=aH:GetAttribute"ExpiresAt"
@@ -3426,8 +3645,19 @@ local az=function()
 local az=C.TagsOptions or{}
 if C.PlayersTagsEsp and(az.Stamina or az.Velocity or az.Abilities)then
 if not ai then
+local accDt = 0
 ai=f.Heartbeat:Connect(function(aA)
-for aB,aC in pairs(ah)do pcall(updatePlayerState,aB,aC,aA)end
+-- Throttle state updates to ~45 Hz (still smooth, much cheaper)
+accDt = accDt + aA
+if accDt < (o.perf and o.perf.stateUpdateInterval or 0.022) then return end
+local step = accDt
+accDt = 0
+for aB,aC in pairs(ah) do
+	-- Skip fully invalid entries early
+	if aB and aB.Parent and aC and aC.Root and aC.Root.Parent then
+		pcall(updatePlayerState, aB, aC, step)
+	end
+end
 end)
 end
 else
@@ -3463,6 +3693,11 @@ local aB=function(aB)
 
 if type(aB)~="number"then aB=1.6666666666666665E-2 end
 
+-- Throttle visual tag updates (~36 Hz) – still smooth, much lower CPU cost
+if o.perf and not o.shouldRun("lastTagUpdate", o.perf.tagUpdateInterval) then
+	return
+end
+
 local aC=C.TagsOptions or{}
 local aD=aC.Abilities==true
 
@@ -3483,7 +3718,7 @@ end
 return
 end
 
-local aE=workspace.CurrentCamera
+local aE=o.getCam and o.getCam() or workspace.CurrentCamera
 local aF
 if r.Character then
 local aG=r.Character:FindFirstChild"HumanoidRootPart"
@@ -5752,7 +5987,12 @@ o.ObjectTagVisible=o.ObjectTagVisible or{}
 o.ObjectTagDead=o.ObjectTagDead or{}
 
 local function updateObjectTags()
-local L=b.CurrentCamera
+-- Throttle object tag visuals (~30 Hz)
+if o.perf and not o.shouldRun("lastObjectTagUpdate", o.perf.objectTagInterval) then
+	return
+end
+
+local L=o.getCam and o.getCam() or b.CurrentCamera
 if not L then return end
 
 local M=os.clock()
@@ -9912,33 +10152,35 @@ if bj then
 bc=bj.AnimationPlayed:Connect(function(bk)
 if bk.Animation and table.find(bf,bk.Animation.AnimationId)then
 task.spawn(function()
+-- Smooth 360 spin (optional) before locking onto predicted position
 if C.Shoot_360_Spin then
 local bl=r.Character and r.Character:FindFirstChild"HumanoidRootPart"
 if bl then
-local bm=0.5
-local bn=tick()
+local bm=0.42
+local bn=os.clock()
 local bo
-
 bo=f.RenderStepped:Connect(function()
 if not bl or not bl.Parent then
-bo:Disconnect()
+if bo then bo:Disconnect() end
 return
 end
-local bp=tick()-bn
+local bp=os.clock()-bn
 if bp<=bm then
 local bq=bp/bm
 local br=math.rad(360*bq)
 bl.CFrame=CFrame.new(bl.Position)*CFrame.Angles(0,br,0)
 else
-bo:Disconnect()
+if bo then bo:Disconnect() end
 end
 end)
 task.wait(bm)
 end
 end
 
+-- Advanced prediction lock (uses improved startUnifiedRotation + predTracker)
 startUnifiedRotation("Shoot",C.Shoot_Aim_helper_method or"HumanoidRoot Lock")
-task.wait(C.Shoot_Aim_helper_look_loock)
+local lockTime = tonumber(C.Shoot_Aim_helper_look_loock) or 1.6
+task.wait(math.clamp(lockTime, 0.3, 4.0))
 stopUnifiedRotation"Shoot"
 end)
 end
@@ -10020,11 +10262,37 @@ C.Shoot_Aim_helper=bj
 Shoot_Aim_helper_FUNC()
 end
 },
+aj:AddToggle{
+Name='Advanced Predictions',
+Description='Velocity + accel + juke curve + ping lead',
+Default=C.Shoot_Aim_AdvancedPred ~= false,
+Callback=function(bj)
+C.Shoot_Aim_AdvancedPred=bj
+end
+},
+aj:AddSlider{
+Name='Prediction Strength',
+Min=0.4,
+Max=2.0,
+Default=C.Shoot_Aim_PredStrength or 1.0,
+Decimals=1,
+Callback=function(bj)
+C.Shoot_Aim_PredStrength=bj
+end
+},
+aj:AddToggle{
+Name='Ping Adaptive Lead',
+Default=C.Shoot_Aim_PingAdaptive ~= false,
+Callback=function(bj)
+C.Shoot_Aim_PingAdaptive=bj
+end
+},
 aj:AddSlider{
 Name='Lock Aim (seconds)',
-Min=1,
-Max=2,
+Min=0.5,
+Max=3.0,
 Default=C.Shoot_Aim_helper_look_loock,
+Decimals=1,
 Callback=function(bj)
 C.Shoot_Aim_helper_look_loock=bj
 end
@@ -17043,25 +17311,37 @@ return aI
 end
 
 local function findNearestSurvivor(aD,aE)
-local aF={}
-
-local aG=workspace:FindFirstChild"Players"
-if aG then
-for aH,aI in ipairs(aG:GetDescendants())do
-table.insert(aF,aI)
+-- Prefer roster (cheap) over full GetDescendants
+local aF = {}
+local survivors = o.Roster and o.Roster.survivors and o.Roster.survivors()
+if survivors then
+	for _, m in ipairs(survivors) do
+		aF[#aF+1] = m
+	end
+else
+	local aG = workspace:FindFirstChild("Players")
+	local sf = aG and aG:FindFirstChild("Survivors")
+	if sf then
+		for _, aI in ipairs(sf:GetChildren()) do
+			aF[#aF+1] = aI
+		end
+	end
 end
-end
-local aH=workspace:FindFirstChild("Map",true)
-local aI=aH and aH:FindFirstChild("NPCs",true)
+local aH = B or workspace:FindFirstChild("Map")
+local aI = aH and aH:FindFirstChild("NPCs")
 if aI then
-for aJ,aK in ipairs(aI:GetChildren())do
-table.insert(aF,aK)
+	for _, aK in ipairs(aI:GetChildren()) do
+		aF[#aF+1] = aK
+	end
 end
-end
-return getBestTarget(aF,aD,aE)
+return getBestTarget(aF, aD, aE)
 end
 
 local function findNearestKiller(aD)
+local killers = o.Roster and o.Roster.killers and o.Roster.killers()
+if killers and #killers > 0 then
+	return getBestTarget(killers, r.Character, aD)
+end
 local aE=workspace:FindFirstChild"Players"
 local aF=aE and aE:FindFirstChild"Killers"
 if not aF then return nil end
@@ -17073,8 +17353,9 @@ if aB then return end
 aB=true
 
 task.spawn(function()
+local animCheckAcc = 0
 while C.HitboxExpander do
-task.wait()
+task.wait(0.016) -- ~60 Hz max, avoid pure busy-wait
 
 local aD=r.Character
 local aE=(typeof(GetMyHumanoid)=="function"and GetMyHumanoid())or(aD and aD:FindFirstChild"Humanoid")
@@ -17087,7 +17368,6 @@ local aH
 
 for aI,aJ in ipairs(aE:GetPlayingAnimationTracks())do
 local aK=aJ.Animation and aJ.Animation.AnimationId:match"%d+"
-
 if aK and aJ.Length>0 and(aJ.TimePosition/aJ.Length)<0.75 then
 if I.KillerAnimations[aK]then
 aG="killer"
