@@ -1,4 +1,4 @@
--- LegitSaken Hub v1.5 (Info Fix + Performance Resolution)
+-- LegitSaken Hub v2.5 (TikTok Music Link Support)
 if getgenv().LegitSakenCleanup then
     pcall(getgenv().LegitSakenCleanup)
 end
@@ -8,7 +8,7 @@ do
         "LegitsakenThreatWarning","CursedsakenThreatWarning",
         "LegitsakenTr0llGui","CursedsakenTr0llGui",
         "LegitsakenC00lCancel","CursedsakenC00lCancel",
-        "LegitsakenSpectators","CursedsakenSpectators",
+        "LegitsakenSpectators","CursedsakenSpectators","LegitsakenFPS","LegitsakenDodgeAlert",
         "FK_TextTags"
     }
     for _, name in ipairs(targets) do
@@ -569,6 +569,8 @@ VisualizeRadius=false,
 AutoBlocStuds=5,
 AutoBlockChance=100,
 AutoBlockm1c=false,
+BlockPingAdaptive=true,
+PunchPingAdaptive=true,
 WallCheck=false,
 VisWallCheck=false,
 FacingCheck=false,
@@ -658,13 +660,17 @@ HitboxTargetMode="Distance",
 HitboxExpanderDistance=10,
 
 -- Performance / Resolution
-PerfQualityEnabled=false,
-PerfQualityLevel=3, -- 1 (lowest/pixelated) .. 10 (max), 0 = Auto
-PerfLowResMode=false,
 PerfFpsCapEnabled=false,
 PerfFpsCap=60,
 PerfDisableShadows=false,
-PerfDisablePostFX=false
+PerfDisablePostFX=false,
+PerfSimplifyParts=false,
+PerfNoParticles=false,
+PerfNoTextures=false,
+PerfNoAtmosphere=false,
+PerfFlatWater=false,
+PerfCompatLighting=false,
+PerfShowFps=false
 }
 
 local D=getgenv().__LEGITSAKEN_UI_LIB
@@ -676,7 +682,7 @@ end
 local E=D.CreateWindow{
 Name="LegitSaken — Forsaken",
 Size=620,
-Version="version 1.5",
+Version="version 2.5",
 Theme="Cursed"
 }
 
@@ -1121,9 +1127,10 @@ local function startUnifiedRotation(L,M,N)
 stopUnifiedRotation(L)
 
 local O=(L=="Shoot")
-local P=O and 130 or 50
-local Q=O and 0.32 or 0.7
-local R=O and 0.12 or 0.35 -- fallback simple lead if advanced pred is off
+local isPunch=(L=="Punch")
+local P=O and 130 or (isPunch and (C.AutoPunchStuds or 18)+8 or 50)
+local Q=O and 0.32 or (isPunch and 0.42 or 0.7)
+local R=O and 0.12 or (isPunch and 0.22 or 0.35)
 
 K[L]=f.RenderStepped:Connect(function(dt)
 
@@ -1177,6 +1184,30 @@ if O then
 	else
 		aa += W * (V * R)
 	end
+elseif isPunch then
+	-- Punch: stronger lead so aim stays on killers who strafe/dodge the parry
+	local pingSec = getPingSec()
+	local vel = W
+	if tHum and tHum.MoveDirection.Magnitude > 0.15 then
+		local moveVel = tHum.MoveDirection * math.max(tHum.WalkSpeed, 12)
+		vel = (vel.Magnitude > 1) and (vel * 0.45 + moveVel * 0.55) or moveVel
+	end
+	local flat = Vector3.new(vel.X, 0, vel.Z)
+	local lead = R
+	if C.PunchPingAdaptive ~= false then
+		lead = lead + math.clamp(pingSec * 0.85, 0, 0.18)
+	end
+	-- Extra lead when target is moving sideways (dodge attempt)
+	local toMe = (S.Position - U.Position)
+	local toFlat = Vector3.new(toMe.X, 0, toMe.Z)
+	if flat.Magnitude > 4 and toFlat.Magnitude > 0.5 then
+		local side = math.abs(flat.Unit:Cross(toFlat.Unit).Y)
+		if side > 0.35 then
+			lead = lead + 0.08 * side
+		end
+	end
+	aa = U.Position + flat * lead
+	aa = Vector3.new(aa.X, U.Position.Y, aa.Z)
 else
 	aa += W * R
 end
@@ -1345,39 +1376,72 @@ local ab=E:AddCategory'Home'
 local ac=ab:AddTab('Info','Text')
 
 do
--- Mini5 has no AddParagraph — use Section + Button(Name/Description) so Info is never blank
-ac:AddSection("Legit Saken Hub")
-ac:AddButton{
-	Name="LegitSaken Hub",
-	Description="Forsaken script hub — all features in one place",
-	Callback=function() end
-}
-ac:AddButton{
-	Name="Version 1.5",
-	Description="Info fix + Performance / Resolution controls",
-	Callback=function() end
-}
-ac:AddSection("Changelog")
-ac:AddButton{
-	Name="v1.5 — Info & Performance",
-	Description="Fixed blank Info tab; added Misc Resolution / Quality settings",
-	Callback=function() end
-}
-ac:AddButton{
-	Name="v1.4 — Stamina Management",
-	Description="Sprint stops once at threshold; fixed Veeronica Sk8 speed flicker",
-	Callback=function() end
-}
-ac:AddButton{
-	Name="v1.3 — Optimization",
-	Description="Throttled ESP/tags/loops; less FPS drop with all features on",
-	Callback=function() end
-}
-ac:AddButton{
-	Name="v1.2 — Chance Predictions",
-	Description="Advanced velocity / juke / ping-adaptive aim predictions",
-	Callback=function() end
-}
+	-- Plain section lines only (no buttons = no click icons), each kept short to fit the window
+	ac:AddSection("LegitSaken Hub — v2.5")
+	ac:AddSection("Forsaken script hub, all in one place")
+
+	ac:AddSection("Changelog")
+
+	ac:AddSection("v2.5 — TikTok Music Links")
+	ac:AddSection("• Accept TikTok video and short share links")
+	ac:AddSection("• Extract and save supported TikTok audio as MP3")
+	ac:AddSection("• Recognize TikTok links for duplicate checks and track names")
+
+	ac:AddSection("v2.4 — Dusekkar + UI")
+	ac:AddSection("• Better Plasma Beam silent aim (ping lead)")
+	ac:AddSection("• KILLER/SURVIVOR switch UI on hub toggle")
+	ac:AddSection("• Auto Block floating UI stays; hub hides it")
+
+	ac:AddSection("v2.3 — Improved Auto Block")
+	ac:AddSection("• Ping-adaptive block timing & window")
+	ac:AddSection("• Smarter punch aim vs dodging killers")
+	ac:AddSection("• Adaptive radius + delay compensation")
+
+	ac:AddSection("v2.2 — Improved")
+	ac:AddSection("• Auto Raging Pace/404 smarter triggers")
+	ac:AddSection("• Sound + animation + proximity detection")
+	ac:AddSection("• Facing check + prediction lead")
+
+	ac:AddSection("v2.1 — New Feature")
+	ac:AddSection("• Auto Dodge Shed / Jane Doe")
+	ac:AddSection("• Optional dodge alert banner")
+
+	ac:AddSection("v2.0 — New Features")
+	ac:AddSection("• Smart Silent Aim Nova (Noli)")
+	ac:AddSection("• Predictions mode + ping lead")
+	ac:AddSection("• Works with Auto Detonate Nova")
+	ac:AddSection("• Detonate Range slider")
+
+	ac:AddSection("v1.9 — New Feature")
+	ac:AddSection("• Semi-Smart Auto Trick (Veeronica)")
+	ac:AddSection("• Avoid-killers toggle + distance")
+
+	ac:AddSection("v1.8 — Cleanup")
+	ac:AddSection("• Removed Stamina Management")
+	ac:AddSection("• Removed Stamina Staff toggles")
+	ac:AddSection("• Removed Animations tab")
+	ac:AddSection("• Removed Teleport tab")
+	ac:AddSection("• Removed Resolution / Quality")
+	ac:AddSection("• Renamed to Performance Settings")
+	ac:AddSection("• Info rebuilt, text fits the UI")
+
+	ac:AddSection("v1.7 — Performance rebuild")
+	ac:AddSection("• New FPS options + FPS counter")
+
+	ac:AddSection("v1.6 — Stamina & speed fix")
+	ac:AddSection("• Sprint lock; speed carry-over fix")
+
+	ac:AddSection("v1.5 — Info & Performance")
+	ac:AddSection("• Info fix, Resolution settings")
+
+	ac:AddSection("v1.4 — Stamina Management")
+	ac:AddSection("• Sprint stop at a set threshold")
+
+	ac:AddSection("v1.3 — Optimization")
+	ac:AddSection("• Throttled ESP, tags and loops")
+
+	ac:AddSection("v1.2 — Chance Predictions")
+	ac:AddSection("• Velocity, juke and ping lead")
 end
 
 local ad=E:AddCategory'Main'
@@ -1424,16 +1488,8 @@ StaminaLoss={Enabled=false,Value=9.5},
 SprintSpeed={Enabled=false,Value=28},
 BaseSpeed={Enabled=false,Value=9},
 },
-Staff={
-InfStamina=false,
-},
 OriginalBaseSpeed=12,
-Management={
-Enabled=false,
-ThresholdPercent=20,
-RecoverPercent=95,
-IsRecovering=false
-}
+AppliedVals={}
 }
 
 local ah
@@ -1473,6 +1529,7 @@ end
 
 local function RestoreStat(T)
 if not af then return end
+ag.AppliedVals[T]=nil
 if L[T]~=nil then
 af[T]=L[T]
 end
@@ -1483,19 +1540,11 @@ end
 
 local function ApplyStat(T,U)
 if not af then return end
+if T~="BindsEnabled" then ag.AppliedVals[T]=U end
 if af.DefaultConfig then
 af.DefaultConfig[T]=U
 end
 af[T]=U
-end
-
-local function ForceStopSprint()
-if af then
-af.IsSprinting=false
-if af.__sprintedEvent then
-pcall(function() af.__sprintedEvent:Fire(false) end)
-end
-end
 end
 
 -- Detect Veeronica actively skating so we do not fight Sk8 speed
@@ -1504,6 +1553,8 @@ local function isLocalSkating()
 	if not char then return false end
 	if char.Name == "Veeronica" or (char:GetAttribute("CharacterName") == "Veeronica") then
 		if char:GetAttribute("IsSkating") == true then return true end
+		local hrp = char:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:FindFirstChild("SkatePointer") then return true end
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		local anim = hum and hum:FindFirstChildOfClass("Animator")
 		if anim then
@@ -1524,6 +1575,18 @@ if not r.Character or not af then return end
 
 if M~=r.Character then
 M=r.Character
+-- Undo overrides that were applied for the previous character (only if the game
+-- did not already replace them) so they are not saved as this character's "original" stats
+for stat,val in pairs(ag.AppliedVals)do
+if L[stat]~=nil then
+if af[stat]==val then af[stat]=L[stat] end
+if af.DefaultConfig and L.DefaultConfig and L.DefaultConfig[stat]~=nil and af.DefaultConfig[stat]==val then
+af.DefaultConfig[stat]=L.DefaultConfig[stat]
+end
+end
+ag.AppliedVals[stat]=nil
+end
+ag.BaseSpeedApplied=false
 SaveOriginalStats()
 end
 
@@ -1581,16 +1644,7 @@ ag.BaseSpeedApplied=false
 end
 end
 
-if ag.Staff.InfStamina then
-ApplyStat("StaminaLossDisabled",true)
-else
-RestoreStat"StaminaLossDisabled"
 end
-end
-
--- Edge-triggered stamina management (stop sprint ONCE when crossing threshold)
-ag.Management.WasBelow = ag.Management.WasBelow or false
-ag.Management.LastStopAt = ag.Management.LastStopAt or 0
 
 local function UpdateSystemState()
 UpdateModuleStats()
@@ -1601,80 +1655,15 @@ for W,X in pairs{"MaxStamina","StaminaGain","StaminaLoss","SprintSpeed"}do
 if ag[V][X].Enabled then T=true end
 end
 end
-if ag.Staff.InfStamina then T=true end
 
 if T and not ah then
 ah=r.CharacterAdded:Connect(function(U)
 task.wait(1)
-M=U
-SaveOriginalStats()
-ag.Management.WasBelow = false
 UpdateModuleStats()
 end)
 elseif not T and ah then
 ah:Disconnect()
 ah=nil
-end
-
-local U=(ag.Management.Enabled or ag.Staff.InfStamina)
-if U and not ai then
-ai=true
-task.spawn(function()
-while ai do
-task.wait(0.12)
-if not af then continue end
-
-local V=af.Stamina or 100
-local W=af.MaxStamina or 100
-if W <= 0 then W = 100 end
-
-if ag.Staff.InfStamina then
-af.Stamina=W
-end
-
-if ag.Management.Enabled then
-local pct = (V / W) * 100
-local threshold = tonumber(ag.Management.ThresholdPercent) or 20
-local below = pct <= threshold
-local skating = isLocalSkating()
-
-if below then
-	-- Only force-stop ONCE when first crossing below threshold (not every tick)
-	if not ag.Management.WasBelow then
-		ag.Management.WasBelow = true
-		ag.Management.LastStopAt = os.clock()
-		-- Do not interrupt Veeronica Sk8 with force-stop / bind disable
-		if not skating then
-			ForceStopSprint()
-			-- Brief bind disable so the current sprint ends, then re-enable
-			-- so the player can sprint again after recovering or choosing to
-			ApplyStat("BindsEnabled", false)
-			task.delay(0.35, function()
-				if af and ag.Management.Enabled then
-					ApplyStat("BindsEnabled", true)
-				end
-			end)
-		end
-	end
-	-- While below threshold: do NOT keep calling ForceStopSprint every loop
-	-- and do NOT leave BindsEnabled permanently false (that caused speed flicker)
-else
-	-- Recovered above threshold — allow a fresh stop next time
-	if ag.Management.WasBelow then
-		ag.Management.WasBelow = false
-		ApplyStat("BindsEnabled", true)
-	end
-end
-end
-end
--- Cleanup when management loop ends
-ag.Management.WasBelow = false
-ApplyStat("BindsEnabled", true)
-end)
-elseif not U and ai then
-ai=false
-ag.Management.WasBelow = false
-ApplyStat("BindsEnabled", true)
 end
 end
 
@@ -1688,116 +1677,6 @@ local Y=Color3.fromRGB(255,100,100)
 
 local Z=-1
 local _=-1
-
-local function ToggleLegitStaminaLoop(aj)
-if aj then
-if not P then
-P=f.Heartbeat:Connect(function(ak)
-
-if not af then return end
-
-local al=r.Character
-if not al then return end
-
-local am=al.PrimaryPart
-if not am then return end
-
-local an=am.Velocity.Magnitude>0.4
-local ao=al.Parent
-local ap=ao and ao.Name=="Killers"
-
-local aq=af.MaxStamina or 100
-local ar=0
-local as=af.StaminaLoss or 10
-local at=af.StaminaGain or 20
-local au=af.IsSprinting
-
-if ag.Staff.InfStamina then
-local av=true
-
-if ap then
-local aw=false
-local ax=am.Position
-local ay=c:GetPlayers()
-
-for az=1,#ay do
-local aA=ay[az]
-if aA~=r then
-local aB=aA.Character
-if aB then
-local aC=aB.Parent
-if aC and aC.Name=="Survivors"then
-local aD=aB.PrimaryPart
-if aD then
-local aE=(aD.Position-ax).Magnitude
-if aE<=100 then
-aw=true
-break
-end
-end
-end
-end
-end
-end
-av=aw
-end
-
-if V then
-U=math.max(0,U-ak)
-if U<=0 then
-V=false
-T=math.clamp(T+(at*ak),ar,aq)
-end
-else
-if au and an and av then
-T=math.clamp(T-(as*ak),ar,aq)
-
-if T<=ar then
-U=2
-V=true
-else
-U=0.1
-end
-else
-U=math.max(0,U-ak)
-if U<=0 then
-T=math.clamp(T+(at*ak),ar,aq)
-end
-end
-end
-else
-T=af.Stamina or aq
-V=false
-end
-
-if N and O then
-local av=math.floor(T)
-
-if av~=Z or aq~=_ then
-Z=av
-_=aq
-
-O.Text=string.format("%d/%d",av,aq)
-
-local aw=T/aq
-if aw>0.6 then
-O.TextColor3=W
-elseif aw>0.25 then
-O.TextColor3=X
-else
-O.TextColor3=Y
-end
-end
-end
-end)
-end
-else
-if P then
-P:Disconnect()
-P=nil
-end
-end
-end
 
 local function buildStaminaElements(aj,ak,al)
 local am={}
@@ -1997,240 +1876,6 @@ Name="Stamina Stats",
 Elems={ay,az,aA}
 }
 
-local aB=ae:AddToggle{
-Name="Infinite Stamina",
-Callback=function(aB)ag.Staff.InfStamina=aB UpdateSystemState()end
-}
-
-local function setToggleSprintState(aC)
-S=aC==true
-if not af then return end
-
-
-if type(af.IsSprintKeyHeld)=="function"then
-if not o.SprintOriginalHeld then
-o.SprintOriginalHeld=af.IsSprintKeyHeld
-af.IsSprintKeyHeld=function(aD)
-if S then return true end
-return o.SprintOriginalHeld(aD)
-end
-end
-return
-end
-
-if type(af.Toggle)=="function"then
-pcall(af.Toggle,af,S)
-return
-end
-if type(af.Sprint)=="function"then
-local aD=pcall(af.Sprint,af,S)
-if aD then return end
-end
-af.IsSprinting=S
-if af.__sprintedEvent then
-af.__sprintedEvent:Fire(S)
-end
-end
-
-local function clearToggleSprintConnections()
-for aC,aD in ipairs(Q)do
-aD:Disconnect()
-end
-table.clear(Q)
-end
-
-local function setTogglableSprint(aC)
-R=aC
-clearToggleSprintConnections()
-if not aC then
-setToggleSprintState(false)
-if o.SprintOriginalHeld and af then
-af.IsSprintKeyHeld=o.SprintOriginalHeld
-o.SprintOriginalHeld=nil
-end
-return
-end
-
-local function isSprintInput(aD)
-return aD.KeyCode==Enum.KeyCode.LeftShift
-or aD.KeyCode==Enum.KeyCode.RightShift
-or aD.KeyCode==Enum.KeyCode.ButtonL3
-end
-table.insert(Q,k.InputBegan:Connect(function(aD)
-
-if not isSprintInput(aD)then return end
-local aE=not S
-task.defer(function()
-if R then setToggleSprintState(aE)end
-end)
-end))
-
-
-table.insert(Q,k.InputEnded:Connect(function(aD)
-if not isSprintInput(aD)then return end
-local aE=S
-task.defer(function()
-if R then setToggleSprintState(aE)end
-end)
-end))
-
-local function mobileSprintButton()
-local aD=af and af.MobileButton
-if aD and aD.Parent then return aD end
-local aE=r:FindFirstChild"PlayerGui"
-return aE and aE:FindFirstChild("SprintingButton",true)or nil
-end
-local aD=false
-local function bindMobileSprint()
-if aD then return true end
-local aE=mobileSprintButton()
-if not aE then return false end
-table.insert(Q,aE.Activated:Connect(function()
-local aF=not S
-setToggleSprintState(aF)
-if not aF then return end
-
-task.spawn(function()
-for aG=1,6 do
-task.wait(0.05)
-if not R or not S then return end
-setToggleSprintState(true)
-end
-end)
-end))
-aD=true
-return true
-end
-if not bindMobileSprint()then
-
-task.spawn(function()
-for aE=1,60 do
-if not R then return end
-if bindMobileSprint()then return end
-task.wait(0.5)
-end
-end)
-end
-table.insert(Q,r.CharacterAdded:Connect(function()
-S=false
-
-task.spawn(function()
-task.wait(0.4)
-if R then setToggleSprintState(false)end
-end)
-
-task.spawn(function()
-task.wait(1)
-if not R then return end
-aD=false
-bindMobileSprint()
-end)
-end))
-end
-
-local aC=ae:AddToggle{
-Name="Togglable Sprint",
-Callback=setTogglableSprint
-}
-
-local aD=ae:AddToggle{
-Name="Show Legit Stamina View",
-Callback=function(aD)
-if aD then
-if not N then
-N=o.make("ScreenGui",{
-Name="LegitStaminaView",
-ResetOnSpawn=false,
-})
-
-local aE
-if type(gethui)=="function"then
-pcall(function()aE=gethui()end)
-end
-if not aE then
-pcall(function()aE=e end)
-end
-
-N.Parent=aE or r:WaitForChild"PlayerGui"
-
-O=o.make("TextLabel",{
-Size=UDim2.new(0,100,0,30),
-AnchorPoint=Vector2.new(0.5,0.5),
-Position=UDim2.new(0.5,0,0.5,0),
-BackgroundTransparency=0.5,
-BackgroundColor3=Color3.fromRGB(20,20,20),
-TextColor3=Color3.fromRGB(255,255,255),
-TextSize=18,
-Font=Enum.Font.GothamBold,
-Text="100/100",
-Children={
-o.make("UICorner",{CornerRadius=UDim.new(0,6)}),
-},
-},N)
-end
-
-ToggleLegitStaminaLoop(true)
-else
-if N then
-N:Destroy()
-N=nil
-O=nil
-end
-ToggleLegitStaminaLoop(false)
-end
-end
-}
-
-local aE
-
-local function setNoStaminaPenalty(aF)
-if aE then
-aE:Disconnect()
-aE=nil
-end
-
-if not aF then
-return
-end
-
-aE=f.Heartbeat:Connect(function()
-local aG=r.Character
-if not aG then
-return
-end
-
-if aG:GetAttribute"StaminaPenaltyActive"then
-aG:SetAttribute("StaminaPenaltyActive",nil)
-end
-
-af.timeUntilStaminaRecovers=0
-end)
-end
-
-local aF=ae:AddToggle{
-Name="No Stamina Penalty",
-Callback=setNoStaminaPenalty
-}
-
-ae:AddList{Name="Stamina Staff",Elems={aB,aF,aC,aD}}
-
-local aG=ae:AddToggle{
-Name="Enable Stamina Management",
-Callback=function(aG)
-ag.Management.Enabled=aG
-if not aG then ApplyStat("BindsEnabled",true)end
-UpdateSystemState()
-end
-}
-
-local aH=ae:AddInput{
-Name="Disable Sprint at %",
-Default="10",
-SaveUserText=true,
-Callback=function(aH)ag.Management.ThresholdPercent=tonumber(aH)or 20 UpdateSystemState()end
-}
-
-ae:AddList{Name="Stamina management",Elems={aG,aH}}
 
 end
 
@@ -7225,8 +6870,8 @@ local aA=CFrame.new(0,-2.5,0)*CFrame.Angles(0,0,math.rad(90))
 local aB,aC,aD,aE=false,false,10,0
 local aF,aG,aH
 
-local aI=0.55
-local aJ=0.12
+local aI=0.55 -- base reaction window (seconds) — scaled by ping
+local aJ=0.12 -- min re-trigger gap
 local aK=0.04
 local aL=0.25
 local aM=4
@@ -7236,6 +6881,45 @@ local M=0.35
 local N=0.30
 local O=2.0
 local P=false
+
+-- Ping-adaptive helpers for Auto Block
+local function getBlockPingMs()
+	local ok,p=pcall(function() return r:GetNetworkPing() end)
+	if ok and type(p)=="number" and p>0 and p<5 then
+		return p*1000
+	end
+	return 50
+end
+
+local function getAdaptiveBlockWindow()
+	-- Higher ping → slightly longer valid reaction window so late packets still block
+	local base=aI
+	if C.BlockPingAdaptive==false then return base end
+	local ms=getBlockPingMs()
+	return base + math.clamp((ms-40)*0.0018, 0, 0.28)
+end
+
+local function getAdaptiveBlockDelaySec()
+	-- Compensates reaction so the block lands closer to hit timing across pings
+	local userMs=tonumber(C.GlobalDelay) or 0
+	if C.BlockPingAdaptive==false then
+		return math.max(0, userMs/1000)
+	end
+	local ms=getBlockPingMs()
+	-- Subtract ~half RTT so we fire earlier on high ping (server already "saw" attack earlier from our view)
+	local compensate=math.clamp(ms*0.35, 0, 90)
+	local total=userMs - compensate
+	-- Never go negative enough to prefire wildly; floor at -20ms equivalent (handled as 0 + early window)
+	return math.max(0, total/1000)
+end
+
+local function getAdaptiveBlockRadius()
+	local base=C.AutoBlocStuds or 12
+	if C.BlockPingAdaptive==false then return base end
+	local ms=getBlockPingMs()
+	-- Slight radius grow on high ping so edge hits still register
+	return base + math.clamp((ms-50)*0.015, 0, 3.5)
+end
 
 local Q={
 Slasher={["112809109188560"]=true,["102228729296384"]=true},
@@ -7463,7 +7147,7 @@ end
 
 local function FireBlock(aQ)
 aQ.blocked=true
-local aR=(C.GlobalDelay or 0)/1000
+local aR=getAdaptiveBlockDelaySec()
 if aR>0 then task.delay(aR,fireRemoteBlock)else fireRemoteBlock()end
 end
 
@@ -7529,9 +7213,13 @@ end
 
 local function ShouldBlock(aQ,aR,aS,aT,aU,aV,aW,aX,aY)
 if not aQ then
-local aZ=C.AutoBlocStuds or 12
+local aZ=getAdaptiveBlockRadius()
 if C.AntiSpin and aV then
 aZ=aZ+(aR and aR.CurrentSpeed or 0)*0.15+3
+end
+-- Speed predict: expand radius toward fast closing killers
+if C.SpeedPredict and aR and aR.CurrentSpeed then
+aZ=aZ+math.min(aR.CurrentSpeed*(C.SpeedPredictMultiplier or 0.15), 4)
 end
 if aS*aS+aT*aT>aZ*aZ then return false end
 if C.WallCheck and aW then return false end
@@ -7579,12 +7267,13 @@ end
 local function AttemptBlockForKiller(aQ)
 if not C.AutoBlockm1c then return end
 local aR=tick()
+local window=getAdaptiveBlockWindow()
 local aS=aq[aQ]
 if aS and(aR-aS.createdAt)<aJ then
-aS.endTime=aR+aI
+aS.endTime=aR+window
 return
 end
-aq[aQ]={createdAt=aR,endTime=aR+aI,blocked=false}
+aq[aQ]={createdAt=aR,endTime=aR+window,blocked=false,pingMs=getBlockPingMs()}
 end
 
 local function OnSoundPlayed(aQ)
@@ -7887,40 +7576,72 @@ Callback=function(aR)ak=aR end
 }
 
 local aS
-local aT={mobileButtonCreated=false,screenGui=nil,MobileButton=nil}
+local aT={mobileButtonCreated=false,screenGui=nil,MobileButton=nil,hubEnabled=false}
+
+local function destroyMobileAutoBlockButton()
+	if aT.MobileButton or aT.mobileButtonCreated then
+		pcall(function() removeMobileButton("MobileAutoBlock") end)
+	end
+	aT.mobileButtonCreated=false
+	aT.screenGui=nil
+	aT.MobileButton=nil
+end
+
+local function refreshMobileAutoBlockText()
+	if aT.MobileButton then
+		aT.MobileButton.Text = C.AutoBlockm1c and "BLOCK ON" or "BLOCK OFF"
+		aT.MobileButton.BackgroundColor3 = C.AutoBlockm1c and Color3.fromRGB(30,120,40) or Color3.fromRGB(30,30,30)
+	end
+end
 
 function createMobileAutoBlockButton()
-if aT.mobileButtonCreated then return end
-local aU=createMobileButton{
-name="MobileAutoBlock",text=C.AutoBlockm1c and"BLOCK ON"or"BLOCK OFF",
-position=UDim2.new(0.8,0,0.8,0),backgroundColor3=Color3.fromRGB(30,30,30),borderColor3=Color3.fromRGB(255,0,0),
-onClick=function(aU)
-C.AutoBlockm1c=not C.AutoBlockm1c
-AutoBlock()
-aU.Text=C.AutoBlockm1c and"BLOCK ON"or"BLOCK OFF"
-if aS then aS:SetState(C.AutoBlockm1c)end
-end,
-onClose=function()
-aT.mobileButtonCreated=false
-if aT.screenGui then aT.screenGui:Destroy();aT.screenGui=nil end
-end
-}
-if aU then
-aT.screenGui,aT.MobileButton,aT.mobileButtonCreated=aU.gui,aU.button,true
-end
+	if aT.mobileButtonCreated then
+		refreshMobileAutoBlockText()
+		return
+	end
+	local aU=createMobileButton{
+		name="MobileAutoBlock",
+		text=C.AutoBlockm1c and "BLOCK ON" or "BLOCK OFF",
+		position=UDim2.new(0.8,0,0.8,0),
+		backgroundColor3=C.AutoBlockm1c and Color3.fromRGB(30,120,40) or Color3.fromRGB(30,30,30),
+		borderColor3=Color3.fromRGB(255,0,0),
+		onClick=function(btn)
+			-- Floating UI only toggles the FUNCTION — does NOT turn off hub toggle / hide UI
+			C.AutoBlockm1c = not C.AutoBlockm1c
+			AutoBlock()
+			refreshMobileAutoBlockText()
+		end,
+		onClose=function()
+			aT.mobileButtonCreated=false
+			aT.screenGui=nil
+			aT.MobileButton=nil
+		end
+	}
+	if aU then
+		aT.screenGui,aT.MobileButton,aT.mobileButtonCreated=aU.gui,aU.button,true
+		refreshMobileAutoBlockText()
+	end
 end
 
 aS=ai:AddToggle{
-Name='Auto block',Description='Auto block when killer attacks',Default=C.AutoBlockm1c,
-Callback=function(aU)
-C.AutoBlockm1c=aU;AutoBlock()
-if pcall(function()return k.TouchEnabled end)then
-if aU and not aT.mobileButtonCreated then createMobileAutoBlockButton()
-elseif aT.mobileButtonCreated and aT.MobileButton then
-aT.MobileButton.Text=aU and"BLOCK ON"or"BLOCK OFF"
-end
-end
-end
+	Name='Auto block',
+	Description='Shows Block UI; floating button enables/disables blocking',
+	Default=false,
+	Callback=function(aU)
+		aT.hubEnabled = aU
+		if aU then
+			-- Hub ON → show UI and activate function
+			C.AutoBlockm1c = true
+			AutoBlock()
+			createMobileAutoBlockButton()
+			refreshMobileAutoBlockText()
+		else
+			-- Hub OFF → hide UI and fully disable function
+			C.AutoBlockm1c = false
+			AutoBlock()
+			destroyMobileAutoBlockButton()
+		end
+	end
 }
 
 local aU=ai:AddKeybind{
@@ -7941,6 +7662,12 @@ end
 
 local aX=ai:AddToggle{Name='Normal Mode Face Check',Default=C.NormalFaceCheck,Callback=function(aX)C.NormalFaceCheck=aX end}
 local aY=ai:AddSlider{Name='Global Auto Block Delay (ms)',Min=0,Max=200,Default=C.GlobalDelay or 0,Callback=function(aY)C.GlobalDelay=aY end}
+ai:AddToggle{
+	Name='Ping-Adaptive Block',
+	Description='Faster reaction + wider window based on your ping',
+	Default=C.BlockPingAdaptive~=false,
+	Callback=function(v) C.BlockPingAdaptive=v end
+}
 
 function FAKEblock_FUNC()
 local aZ=r.Character or r.CharacterAdded:Wait()
@@ -8123,8 +7850,15 @@ if bg and bg.Text==""then
 local bi=bf:FindFirstChildOfClass"UIStroke"
 if bi and CHECK_KILLER_DISTANCE()then
 task.spawn(function()
-if C.PunchDelay and C.PunchDelay>0 then
-task.wait(C.PunchDelay/1000)
+local delayMs=tonumber(C.PunchDelay) or 0
+if C.PunchPingAdaptive~=false then
+	-- Compensate high ping so punch lands closer to the intended timing
+	local ok,p=pcall(function() return r:GetNetworkPing() end)
+	local pingMs=(ok and type(p)=="number" and p>0 and p<5) and (p*1000) or 50
+	delayMs=math.max(0, delayMs - math.clamp(pingMs*0.3, 0, 70))
+end
+if delayMs>0 then
+task.wait(delayMs/1000)
 end
 if bd and C.AutoParry and CHECK_KILLER_DISTANCE()then
 executePunchRemote()
@@ -8157,9 +7891,16 @@ ManageCombatLoop()
 end
 }
 
+ai:AddToggle{
+	Name='Ping-Adaptive Punch',
+	Description='Adjusts punch timing + tracks dodging killers',
+	Default=C.PunchPingAdaptive~=false,
+	Callback=function(v) C.PunchPingAdaptive=v end
+}
+
 local bg=ai:AddToggle{
 Name='Aim On Punch',
-Description='Aim activates only when you punch manually',
+Description='Aim only when you punch manually',
 Callback=function(bg)
 C.AnimCheck=bg
 ManageCombatLoop()
@@ -8205,7 +7946,7 @@ end
 
 local bj=ai:AddToggle{
 Name="Super Punch",
-Description="Fixed medium forward lunge during Guest punch",
+Description="Medium forward lunge on Guest punch",
 Default=C.SuperPunch,
 Callback=function(bj)
 C.SuperPunch=bj
@@ -9488,6 +9229,178 @@ C.VeeronicaControl=a8
 SetControl(a8 and 6.5 or 0.65)
 end
 }
+
+-- ===== Semi-Smart Auto Trick (Veeronica) =====
+-- Tricks automatically when the Sk8 highlight is ready, and (optionally) skips tricks when a killer is close/ahead.
+do
+	local RS=game:GetService("RunService")
+	local RepStorage=game:GetService("ReplicatedStorage")
+	local CAS=game:GetService("ContextActionService")
+	local LP=game:GetService("Players").LocalPlayer
+
+	local old=getgenv().__LS_SEMITRICK
+	if old and old.conn then pcall(function() old.conn:Disconnect() end) end
+	local ST={
+		IgnoreKillers=true,
+		KillerIgnoreDistance=15,
+		KillerCloseRadius=8.5,
+		MinInterval=0.30,
+		HoldTime=0.05,
+		lastCheck=0,
+		lastTrick=0,
+		activeVee=false,
+		conn=nil,
+		actorsMod=nil,
+		sprintingMod=nil,
+	}
+	getgenv().__LS_SEMITRICK=ST
+
+	local function getActor(char)
+		if not ST.actorsMod then
+			local ok,mod=pcall(function() return require(RepStorage.Modules.Gameplay.Actors) end)
+			if ok and type(mod)=="table" then ST.actorsMod=mod end
+		end
+		local cur=ST.actorsMod and ST.actorsMod.CurrentActors
+		if type(cur)~="table" then return nil end
+		if type(cur[LP])=="table" then return cur[LP] end
+		for _,act in pairs(cur) do
+			if type(act)=="table" and (act.Player==LP or (char and act.Rig==char)) then return act end
+		end
+		return nil
+	end
+
+	local function isMatchVeeronica(char)
+		char=char or LP.Character
+		local hum=char and char.Parent and char:FindFirstChildOfClass("Humanoid")
+		if not (hum and hum.Health>0) then return false end
+		local pf=workspace:FindFirstChild("Players")
+		local sf=pf and pf:FindFirstChild("Survivors")
+		local kf=pf and pf:FindFirstChild("Killers")
+		if (kf and char:IsDescendantOf(kf)) or not (sf and char:IsDescendantOf(sf)) then return false end
+		if char.Name=="Veeronica" or char:GetAttribute("CharacterName")=="Veeronica" or hum:GetAttribute("Clanker")==true then
+			return true
+		end
+		local act=getActor(char)
+		return (act and act.ActorName=="Veeronica") or false
+	end
+
+	local function nearKiller(char)
+		if not ST.IgnoreKillers then return false end
+		local hrp=char and char:FindFirstChild("HumanoidRootPart")
+		local pf=workspace:FindFirstChild("Players")
+		local kf=hrp and pf and pf:FindFirstChild("Killers")
+		if not kf then return false end
+
+		local v=hrp.AssemblyLinearVelocity
+		local flatV=Vector3.new(v.X,0,v.Z)
+		local flatL=Vector3.new(hrp.CFrame.LookVector.X,0,hrp.CFrame.LookVector.Z)
+		local dir=(flatV.Magnitude>1 and flatV.Unit) or (flatL.Magnitude>0.01 and flatL.Unit) or Vector3.new(0,0,-1)
+
+		local params=RaycastParams.new()
+		params.FilterType=Enum.RaycastFilterType.Include
+		params.FilterDescendantsInstances={kf}
+		local hit=workspace:Raycast(hrp.Position,dir*ST.KillerIgnoreDistance,params)
+		if hit and hit.Instance then
+			local model=hit.Instance:FindFirstAncestorOfClass("Model")
+			local kHum=model and model:FindFirstChildOfClass("Humanoid")
+			if not kHum or kHum.Health>0 then return true end
+		end
+
+		for _,k in ipairs(kf:GetChildren()) do
+			if k:IsA("Model") and k~=char then
+				local kHrp=k:FindFirstChild("HumanoidRootPart") or k.PrimaryPart
+				local kHum=k:FindFirstChildOfClass("Humanoid")
+				if kHrp and (not kHum or kHum.Health>0) then
+					local off=kHrp.Position-hrp.Position
+					local flatOff=Vector3.new(off.X,0,off.Z)
+					local d=flatOff.Magnitude
+					if math.abs(off.Y)<=8 and (d<=ST.KillerCloseRadius or (d<=ST.KillerIgnoreDistance and d>0.01 and dir:Dot(flatOff.Unit)>=0.40)) then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+
+	local function triggerTrick()
+		if not ST.sprintingMod then
+			local ok,mod=pcall(function() return require(RepStorage.Systems.Character.Game.Sprinting) end)
+			if ok and type(mod)=="table" then ST.sprintingMod=mod end
+		end
+		local mb=ST.sprintingMod and rawget(ST.sprintingMod,"MobileButton")
+		if typeof(mb)=="Instance" and mb:IsA("GuiButton") and mb.Visible and type(firesignal)=="function" then
+			pcall(firesignal,mb.MouseButton1Down)
+			task.delay(ST.HoldTime,function() pcall(firesignal,mb.MouseButton1Up) end)
+			return
+		end
+		pcall(function()
+			CAS:CallFunction("TrickInput",Enum.UserInputState.Begin,nil)
+			task.delay(ST.HoldTime,function()
+				pcall(CAS.CallFunction,CAS,"TrickInput",Enum.UserInputState.End,nil)
+			end)
+		end)
+	end
+
+	local function canTrick(char)
+		local act=getActor(char)
+		local st=act and type(act.State)=="table" and act.State
+		if not (st and st.isSkating==true) then return false,1 end
+		local rig=(typeof(act.Rig)=="Instance" and act.Rig) or char
+		local hl=(type(act.Instances)=="table" and act.Instances.Sk8Highlight) or rig:FindFirstChild("Sk8Highlight")
+		local ready=typeof(hl)=="Instance" and hl:IsA("Highlight") and hl.Adornee==rig
+		local cd=(type(act.Config)=="table" and tonumber(act.Config.Sk8TrickCooldown)) or 1
+		return ready,cd
+	end
+
+	local function onBeat()
+		local now=os.clock()
+		local char=LP.Character
+		if now-ST.lastCheck>=0.20 then
+			ST.lastCheck=now
+			ST.activeVee=isMatchVeeronica(char)
+		end
+		if not ST.activeVee then return end
+		local ready,cd=canTrick(char)
+		if not ready or nearKiller(char) then return end
+		if now-ST.lastTrick>=math.max(ST.MinInterval,cd*0.30) then
+			ST.lastTrick=now
+			triggerTrick()
+		end
+	end
+
+	aj:AddToggle{
+		Name="Semi-Smart Auto Trick",
+		Description="Auto trick, skips tricks near killers",
+		Callback=function(v)
+			if ST.conn then
+				pcall(function() ST.conn:Disconnect() end)
+				ST.conn=nil
+			end
+			ST.activeVee=false
+			if v then
+				ST.conn=RS.Heartbeat:Connect(function() pcall(onBeat) end)
+			end
+		end
+	}
+
+	aj:AddToggle{
+		Name="Semi-Smart: Avoid Killers",
+		Description="Skip tricks near killers",
+		Default=true,
+		Callback=function(v) ST.IgnoreKillers=v end
+	}
+
+	aj:AddSlider{
+		Name="Killer Check Distance",
+		Description="Studs to look ahead",
+		Min=5,
+		Max=40,
+		Default=15,
+		Decimals=0,
+		Callback=function(v) ST.KillerIgnoreDistance=math.clamp(tonumber(v) or 15,5,40) end
+	}
+end
 
 local a9=false
 
@@ -10902,269 +10815,262 @@ end
 bp.isActive=not bp.isActive
 end
 
-local bq=not k.MouseEnabled
-local br="Killer"
-local bs=true
-local bt=0.2
-
-local bu={
-["77894750279891"]=true,
-["118933622288262"]=true
+-- ========== Improved Dusekkar Plasma Beam Silent Aim ==========
+-- Better target scoring + ping lead + LOS; hub toggle shows KILLER/SURVIVOR UI
+local dusekkarAim = {
+	hubEnabled = false,       -- hub toggle (UI presence)
+	functionEnabled = true,   -- floating button can soft-disable aim while UI stays
+	targetMode = "KILLER",    -- KILLER | SURVIVOR
+	range = 75,
+	minLead = 0.03,
+	maxLead = 0.14,
+	predScale = 0.65,
+	remoteFn = nil,
+	origInvoke = nil,
+	conns = {},
+	rayParams = RaycastParams.new(),
+	lastFilterRef = nil,
+	uiBtn = nil,
 }
 
-local bv={
-enabled=false,
-isUsingPlasmaBeam=false,
-conns={}
-}
+dusekkarAim.rayParams.FilterType = Enum.RaycastFilterType.Exclude
+dusekkarAim.rayParams.RespectCanCollide = true
+dusekkarAim.rayParams.IgnoreWater = true
 
-local function getBestTarget()
-if not bv.enabled then return nil end
-
-local bw=r.Character
-if not bw or not bw.PrimaryPart then return nil end
-
-local bx=workspace.CurrentCamera
-local by
-local bz=math.huge
-local bA={}
-
-if br~="Survivor"then
-for bB,bC in ipairs(z:GetChildren())do
-table.insert(bA,bC)
-end
+local function dusekkarGetPingSec()
+	local ok, val = pcall(function()
+		return m.Network.ServerStatsItem["Data Ping"]:GetValue()
+	end)
+	if ok and type(val) == "number" and val > 0 then
+		return val / 1000
+	end
+	local ok2, p = pcall(function() return r:GetNetworkPing() end)
+	if ok2 and type(p) == "number" and p > 0 and p < 5 then return p end
+	return 0.08
 end
 
-if br~="Killer"then
-for bB,bC in ipairs(A:GetChildren())do
-table.insert(bA,bC)
-end
-end
-
-local bB=RaycastParams.new()
-bB.FilterType=Enum.RaycastFilterType.Blacklist
-bB.FilterDescendantsInstances={bw}
-bB.IgnoreWater=true
-
-for bC,bD in ipairs(bA)do
-if bD.Name=="Dusekkar"and bw.Name=="Dusekkar"then
-continue
+local function dusekkarHasLOS(fromPos, toPos)
+	local ref = b:FindFirstChild("Players") or r.Character
+	if ref and ref ~= dusekkarAim.lastFilterRef then
+		dusekkarAim.lastFilterRef = ref
+		dusekkarAim.rayParams.FilterDescendantsInstances = { ref }
+	end
+	local diff = toPos - fromPos
+	if diff.Magnitude < 1 then return true end
+	return b:Raycast(fromPos, diff, dusekkarAim.rayParams) == nil
 end
 
-if bD and bD.PrimaryPart then local
-bE, bF=bx:WorldToViewportPoint(bD.PrimaryPart.Position)
+local function dusekkarBestAimPos()
+	if not dusekkarAim.hubEnabled or not dusekkarAim.functionEnabled then return nil end
+	local char = r.Character
+	local myRoot = char and (char.PrimaryPart or char:FindFirstChild("HumanoidRootPart"))
+	if not myRoot then return nil end
 
-if bF then
-local bG=(bx.CFrame.Position-bD.PrimaryPart.Position).Magnitude
-local bH=bD.PrimaryPart.Position-bx.CFrame.Position
-if bH.Magnitude>0.05 then
-local L=bH.Unit*500
-local M=workspace:Raycast(bx.CFrame.Position,L,bB)
+	local pf = b:FindFirstChild("Players")
+	local folderName = (dusekkarAim.targetMode == "SURVIVOR") and "Survivors" or "Killers"
+	local folder = pf and pf:FindFirstChild(folderName)
+	if not folder then
+		folder = (dusekkarAim.targetMode == "SURVIVOR") and A or z
+	end
+	if not folder then return nil end
 
-if M and M.Instance:IsDescendantOf(bD)and bG<bz then
-bz=bG
-by=bD
-end
-end
-end
-end
-end
+	local myPos = myRoot.Position
+	local cam = workspace.CurrentCamera
+	local camPos = cam and cam.CFrame.Position or myPos
+	local camLook = cam and cam.CFrame.LookVector or myRoot.CFrame.LookVector
 
-return by
-end
+	local bestRoot, bestScore = nil, math.huge
+	for _, model in ipairs(folder:GetChildren()) do
+		if model:IsA("Model") and model ~= char then
+			local root = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart")
+			local hum = model:FindFirstChildOfClass("Humanoid")
+			if root and hum and hum.Health > 0 then
+				local dist = (root.Position - myPos).Magnitude
+				if dist <= dusekkarAim.range and dist > 0.5 then
+					local vis = dusekkarHasLOS(myPos + Vector3.new(0, 1.5, 0), root.Position + Vector3.new(0, 1.2, 0))
+					local toTarget = root.Position - camPos
+					local dot = toTarget.Magnitude > 0.01 and camLook:Dot(toTarget.Unit) or 0
+					local score = dist * 0.45 + (1 - math.clamp(dot, -1, 1)) * 22 + (vis and 0 or 90)
+					if score < bestScore then
+						bestRoot, bestScore = root, score
+					end
+				end
+			end
+		end
+	end
+	if not bestRoot then return nil end
 
-local function getPredictedPosition(bw,bx)
-if not bw or not bw.PrimaryPart then return nil end
-
-local by=bw.PrimaryPart.Position
-if not bs or bt<=0 then
-return by
-end
-
-local bz=Vector3.new()
-if bw.PrimaryPart:IsA"BasePart"then
-bz=bw.PrimaryPart.Velocity
-end
-
-local bA=bw:FindFirstChildOfClass"Humanoid"
-if bA and bA.MoveDirection then
-bz+=(bA.MoveDirection*bA.WalkSpeed)
-end
-
-local bB=(by-bx).Magnitude/500
-local bC=by+(bz*bB*bt)
-
-if bw.PrimaryPart.Velocity.Y<0 then
-bC+=Vector3.new(0,-2*bt,0)
-end
-
-return bC
-end
-
-local function aimLoop()
-if not(bv.enabled and bv.isUsingPlasmaBeam)then return end
-
-local bw=r.Character
-if not bw or bw.Name~="Dusekkar"then return end
-
-local bx=bw:FindFirstChild"HumanoidRootPart"
-if not bx then return end
-
-local by=getBestTarget()
-if not by then return end
-
-local bz=workspace.CurrentCamera
-local bA=getPredictedPosition(by,bz.CFrame.Position)
-if not bA then return end
-
-local bB=bA+Vector3.new(0,1.5,0)
-bz.CFrame=CFrame.new(bz.CFrame.Position,bB)
-bx.CFrame=CFrame.new(
-bx.Position,
-Vector3.new(bB.X,bx.Position.Y,bB.Z)
-)
+	local lead = math.clamp(dusekkarGetPingSec() * dusekkarAim.predScale, dusekkarAim.minLead, dusekkarAim.maxLead)
+	local vel = bestRoot.AssemblyLinearVelocity
+	return bestRoot.Position + Vector3.new(
+		vel.X * lead,
+		math.clamp(vel.Y * lead * 0.35, -1.2, 1.2),
+		vel.Z * lead
+	)
 end
 
-local function setupPlasmaBeamTracking(bw)
-local bx=bw:WaitForChild("Humanoid",5)
-if not bx then return end
-
-local by=bx:FindFirstChildOfClass"Animator"
-if not by then return end
-
-if bv.conns.anim then
-bv.conns.anim:Disconnect()
+local function dusekkarHookRemote()
+	if dusekkarAim.remoteFn then return true end
+	local ok, rf = pcall(function()
+		local net = d:FindFirstChild("Modules")
+		net = net and net:FindFirstChild("Network")
+		net = net and (net:FindFirstChild("Network") or net)
+		local remote = net and net:FindFirstChild("RemoteFunction")
+		if not remote and w then
+			-- w is network module script path from resolve
+			local parent = w.Parent
+			remote = parent and parent:FindFirstChild("RemoteFunction")
+		end
+		return remote
+	end)
+	if not (ok and rf and rf:IsA("RemoteFunction")) then
+		-- fallback: require network library SetConnection if available
+		return false
+	end
+	dusekkarAim.remoteFn = rf
+	local okCb, cur = pcall(function()
+		if typeof(getcallbackvalue) == "function" then
+			return getcallbackvalue(rf, "OnClientInvoke")
+		end
+		return rf.OnClientInvoke
+	end)
+	dusekkarAim.origInvoke = okCb and cur or nil
+	rf.OnClientInvoke = function(request, ...)
+		if dusekkarAim.hubEnabled and dusekkarAim.functionEnabled and request == "GetMousePosition" then
+			local aimPos = dusekkarBestAimPos()
+			if aimPos then return aimPos end
+		end
+		if dusekkarAim.origInvoke then
+			return dusekkarAim.origInvoke(request, ...)
+		end
+	end
+	return true
 end
 
-bv.conns.anim=by.AnimationPlayed:Connect(function(bz)
-for bA in pairs(bu)do
-if tostring(bz.Animation.AnimationId):find(bA)then
-if bv.enabled then
-bv.isUsingPlasmaBeam=true
-
-local function stopAnim()
-bv.isUsingPlasmaBeam=false
+local function dusekkarUnhookRemote()
+	if dusekkarAim.remoteFn and dusekkarAim.origInvoke then
+		pcall(function() dusekkarAim.remoteFn.OnClientInvoke = dusekkarAim.origInvoke end)
+	end
+	dusekkarAim.remoteFn = nil
+	dusekkarAim.origInvoke = nil
 end
 
-bz.Stopped:Once(stopAnim)
-bz.Ended:Once(stopAnim)
-end
-break
-end
-end
-end)
-end
-
-local function hookGetMousePosition()
-local bw,bx=pcall(require,w)
-if not(bw and bx and bx.SetConnection)then return end
-
-bx:SetConnection("GetMousePosition","REMOTE_FUNCTION",function()
-local by=getBestTarget()
-
-if by and by.PrimaryPart then
-local bz=getPredictedPosition(by,workspace.CurrentCamera.CFrame.Position)
-if bz then
-return bz
-end
-return by.PrimaryPart.Position
+local function dusekkarRefreshUIButton()
+	local btn = dusekkarAim.uiBtn and dusekkarAim.uiBtn.button
+	if not btn then return end
+	local isKiller = dusekkarAim.targetMode == "KILLER"
+	btn.Text = isKiller and "KILLER" or "SURVIVOR"
+	btn.BackgroundColor3 = isKiller and Color3.fromRGB(205, 35, 35) or Color3.fromRGB(35, 175, 65)
 end
 
-return r:GetMouse().Hit.Position
-end)
+local function dusekkarDestroyUI()
+	pcall(function() removeMobileButton("DusekkarBeamAimUI") end)
+	dusekkarAim.uiBtn = nil
 end
 
-local function initializeForCharacter(bw)
-if bw.Name=="Dusekkar"then
-task.wait(1)
-
-if not bq then
-hookGetMousePosition()
-else
-setupPlasmaBeamTracking(bw)
-if not bv.conns.render then
-bv.conns.render=f.RenderStepped:Connect(aimLoop)
-end
-end
-else
-bv.isUsingPlasmaBeam=false
-if bv.conns.render then
-bv.conns.render:Disconnect()
-bv.conns.render=nil
-end
-end
-end
-
-local function toggleSilentAim(bw)
-bv.enabled=bw
-
-if bw then
-if not bv.conns.charAdded then
-bv.conns.charAdded=r.CharacterAdded:Connect(initializeForCharacter)
-end
-
-if r.Character then
-initializeForCharacter(r.Character)
+local function dusekkarCreateUI()
+	if dusekkarAim.uiBtn then
+		dusekkarRefreshUIButton()
+		return
+	end
+	local created = createMobileButton{
+		name = "DusekkarBeamAimUI",
+		text = dusekkarAim.targetMode == "KILLER" and "KILLER" or "SURVIVOR",
+		size = UDim2.fromOffset(96, 34),
+		position = UDim2.new(1, -116, 0.5, -17),
+		backgroundColor3 = Color3.fromRGB(205, 35, 35),
+		borderColor3 = Color3.fromRGB(130, 15, 15),
+		textSize = 13,
+		showClose = true,
+		onClick = function(btn)
+			-- Only switches target mode — does not disable hub toggle or remove UI
+			dusekkarAim.targetMode = (dusekkarAim.targetMode == "KILLER") and "SURVIVOR" or "KILLER"
+			dusekkarRefreshUIButton()
+		end,
+		onClose = function()
+			dusekkarAim.uiBtn = nil
+		end,
+	}
+	if created then
+		dusekkarAim.uiBtn = created
+		dusekkarRefreshUIButton()
+	end
 end
 
-if k.TouchEnabled then
-createMobileButton{
-name="DusekkarAimTarget",
-text="Target: "..br,
-size=UDim2.new(0,150,0,40),
-position=UDim2.new(0.5,-75,0.8,0),
-backgroundColor3=Color3.fromRGB(20,20,20),
-onClick=function(bx)
-if br=="Killer"then
-br="Survivor"
-else
-br="Killer"
-end
-bx.Text="Target: "..br
-end
-}
-end
-else
-for bx,by in pairs(bv.conns)do
-by:Disconnect()
-end
-bv.conns={}
-bv.isUsingPlasmaBeam=false
-
-removeMobileButton"DusekkarAimTarget"
-end
+local function dusekkarStop()
+	for _, c in pairs(dusekkarAim.conns) do
+		pcall(function() c:Disconnect() end)
+	end
+	table.clear(dusekkarAim.conns)
+	dusekkarUnhookRemote()
+	dusekkarDestroyUI()
 end
 
-local bw={
-aj:AddToggle{
-Name='Plasma Beam Aim',
-Callback=toggleSilentAim
-},
-aj:AddDropdown{
-Name='Aim Target',
-Options={'Killer','Survivor','Nearest'},
-Callback=function(bw)
-br=bw
-local bx=getMobileButton"DusekkarAimTarget"
-if bx then
-bx.updateText("Target: "..bw)
+local function dusekkarStart()
+	dusekkarHookRemote()
+	-- Also try network library path used by older aim
+	pcall(function()
+		local ok, lib = pcall(require, w)
+		if ok and lib and lib.SetConnection then
+			lib:SetConnection("GetMousePosition", "REMOTE_FUNCTION", function()
+				if not (dusekkarAim.hubEnabled and dusekkarAim.functionEnabled) then
+					return r:GetMouse().Hit.Position
+				end
+				local aimPos = dusekkarBestAimPos()
+				if aimPos then return aimPos end
+				return r:GetMouse().Hit.Position
+			end)
+		end
+	end)
+	dusekkarCreateUI()
 end
+
+local function toggleDusekkarBeamAim(on)
+	dusekkarAim.hubEnabled = on
+	if on then
+		dusekkarAim.functionEnabled = true
+		dusekkarStart()
+	else
+		dusekkarAim.functionEnabled = false
+		dusekkarStop()
+	end
 end
-},
-aj:AddSlider{
-Name='Prediction (seconds)',
-Min=0,Max=1,Default=0.2,
-Callback=function(bw)bt=bw end
-},
-aj:AddToggle{
-Name='Protection Wallbang (rage use on own risk)',
-Callback=ProtectionWallbang
-}
+
+local bw = {
+	aj:AddToggle{
+		Name = "Plasma Beam Silent Aim",
+		Description = "Shows KILLER/SURVIVOR UI; better ping lead + LOS aim",
+		Default = false,
+		Callback = toggleDusekkarBeamAim,
+	},
+	aj:AddDropdown{
+		Name = "Default Aim Target",
+		Options = { "KILLER", "SURVIVOR" },
+		Default = "KILLER",
+		Callback = function(mode)
+			dusekkarAim.targetMode = mode
+			dusekkarRefreshUIButton()
+		end,
+	},
+	aj:AddSlider{
+		Name = "Aim Range",
+		Min = 30, Max = 120, Default = 75,
+		Callback = function(v) dusekkarAim.range = v end,
+	},
+	aj:AddSlider{
+		Name = "Ping Lead Scale",
+		Min = 0.2, Max = 1.2, Default = 0.65,
+		Callback = function(v) dusekkarAim.predScale = v end,
+	},
+	aj:AddToggle{
+		Name = "Protection Wallbang (rage use on own risk)",
+		Callback = ProtectionWallbang,
+	},
 }
 
 aj:AddList{
-Name="Dusekkar",
-Elems=bw
+	Name = "Dusekkar",
+	Elems = bw,
 }
 end
 
@@ -11375,76 +11281,579 @@ end
 end
 
 do
+-- ========== Improved Auto Raging Pace / 404 ==========
+-- Slasher: RagingPace | John Doe: 404Error
+-- Triggers on attack sounds, attack animations, and close-range threat approach
 local am={
-Enabled=false,
-Radius=18,
-Cooldown=0.8
+	Enabled=false,
+	Radius=18,
+	Cooldown=0.85,
+	RequireFacing=true,
+	PredictLead=0.12,
+	MinSpeed=6,
+	AnimScan=true,
+	SoundScan=true,
+	ProximityScan=true,
 }
 
-local an={JohnDoe='\3\b\0\0\000404Error'
-,Slasher=
-"\3\n\0\0\0RagingPace"
+local abilityPayload={
+	JohnDoe=buffer.fromstring('\3\b\0\0\000404Error'),
+	Slasher=buffer.fromstring("\3\n\0\0\0RagingPace"),
 }
 
+local dodgeConns={}
+local lastFire=0
 
-local ao={}
-local ap=0
+local function getLocalRoot()
+	local char=r.Character
+	if not char then return nil,nil,nil end
+	local root=char:FindFirstChild("HumanoidRootPart")
+	local hum=char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health<=0 then return nil,nil,nil end
+	return char,root,hum
+end
+
+local function isKillerChar(char)
+	if not char then return false end
+	local n=char.Name
+	return n=="JohnDoe" or n=="Slasher" or abilityPayload[n]~=nil
+end
+
+local function isFacingYou(threatRoot, myRoot)
+	if not am.RequireFacing then return true end
+	local toMe=(myRoot.Position-threatRoot.Position)
+	if toMe.Magnitude<0.1 then return true end
+	local flat=Vector3.new(toMe.X,0,toMe.Z)
+	if flat.Magnitude<0.1 then return true end
+	local look=threatRoot.CFrame.LookVector
+	local lookFlat=Vector3.new(look.X,0,look.Z)
+	if lookFlat.Magnitude<0.05 then return true end
+	return lookFlat.Unit:Dot(flat.Unit)>0.25
+end
+
+local function isApproaching(threatRoot, myRoot)
+	local vel=threatRoot.AssemblyLinearVelocity
+	local toMe=(myRoot.Position-threatRoot.Position)
+	if toMe.Magnitude<0.1 then return true end
+	local flatTo=Vector3.new(toMe.X,0,toMe.Z)
+	if flatTo.Magnitude<0.1 then return true end
+	local flatVel=Vector3.new(vel.X,0,vel.Z)
+	if flatVel.Magnitude<am.MinSpeed then
+		return flatTo.Magnitude<=(am.Radius*0.55)
+	end
+	return flatVel.Unit:Dot(flatTo.Unit)>0.15
+end
+
+local function predictedDist(threatRoot, myRoot)
+	local lead=tonumber(am.PredictLead) or 0
+	local pos=threatRoot.Position+threatRoot.AssemblyLinearVelocity*lead
+	return (pos-myRoot.Position).Magnitude
+end
 
 local function FireDodge()
-if not am.Enabled then return end
-if tick()-ap<am.Cooldown then return end
-
-local aq=r.Character
-if not aq then return end
-
-local ar=an[aq.Name]
-
-if ar and x then
-x:FireServer("UseActorAbility",{buffer.fromstring(ar)})
-ap=tick()
+	if not am.Enabled then return end
+	if tick()-lastFire<am.Cooldown then return end
+	local char,root=getLocalRoot()
+	if not char or not root then return end
+	if not isKillerChar(char) then return end
+	if char:GetAttribute("Enraged") or char:GetAttribute("IsEnraged") then return end
+	local payload=abilityPayload[char.Name]
+	if not payload or not x then return end
+	pcall(function()
+		x:FireServer("UseActorAbility",{payload})
+	end)
+	lastFire=tick()
 end
+
+local function evaluateThreat(threatModel, forceRadius)
+	local char,myRoot=getLocalRoot()
+	if not char or not myRoot then return false end
+	if not isKillerChar(char) then return false end
+	if not threatModel or threatModel==char then return false end
+	local tRoot=threatModel:FindFirstChild("HumanoidRootPart") or threatModel.PrimaryPart
+	local tHum=threatModel:FindFirstChildOfClass("Humanoid")
+	if not tRoot or not tHum or tHum.Health<=0 then return false end
+	local radius=forceRadius or am.Radius
+	local dist=predictedDist(tRoot, myRoot)
+	if dist>radius then return false end
+	if not isFacingYou(tRoot, myRoot) then return false end
+	if not isApproaching(tRoot, myRoot) then return false end
+	return true, dist
 end
 
-local function OnSoundPlayed(aq)
-local ar=tostring(aq.SoundId):match"%d+"
-if ar and I.TriggerSounds[ar]then
-local as=I.ChanceSounds[ar]and 75 or am.Radius
-local at=FindTarget{Folder=A,MaxDist=as,IgnoreSelf=true}
+local function scanSurvivors(forceRadius)
+	local folder=A
+	if not folder then
+		local playersFolder=b:FindFirstChild("Players")
+		folder=playersFolder and playersFolder:FindFirstChild("Survivors")
+	end
+	if not folder then return end
+	local best,bestDist=nil,math.huge
+	for _,surv in ipairs(folder:GetChildren()) do
+		if surv:IsA("Model") then
+			local ok,dist=evaluateThreat(surv, forceRadius)
+			if ok and dist<bestDist then
+				best,bestDist=surv,dist
+			end
+		end
+	end
+	if best then
+		FireDodge()
+	end
+end
 
-if at then
-FireDodge()
-end
-end
+local function OnSoundPlayed(snd)
+	if not am.Enabled or not am.SoundScan then return end
+	local id=tostring(snd.SoundId):match("%d+")
+	if not id or not I.TriggerSounds[id] then return end
+	local radius=I.ChanceSounds[id] and math.max(am.Radius, 55) or am.Radius
+	local src=snd.Parent
+	while src and not src:IsA("Model") do src=src.Parent end
+	if src and src:IsA("Model") then
+		local ok=evaluateThreat(src, radius)
+		if ok then FireDodge() return end
+	end
+	scanSurvivors(radius)
 end
 
 o.sounds.on(OnSoundPlayed)
 
-local function AutoDodge_FUNC(aq)
-o.disconnectAll(ao)
+local attackNameHints={"slash","punch","stab","shoot","swing","attack","dagger","axe","shot","m1"}
+local function trackLooksHostile(track)
+	local name=((track.Animation and track.Animation.Name) or track.Name or ""):lower()
+	local id=tostring(track.Animation and track.Animation.AnimationId or ""):match("%d+") or ""
+	for _,hint in ipairs(attackNameHints) do
+		if name:find(hint,1,true) then return true end
+	end
+	if id~="" then
+		if I.GuestPunchAnim and (I.GuestPunchAnim[id] or I.GuestPunchAnim[tonumber(id)]) then return true end
+		if I.TriggerSounds and I.TriggerSounds[id] then return true end
+	end
+	return false
+end
 
+local function hookSurvivorAnimator(model)
+	if not model or model:GetAttribute("__LS_RP_Hooked") then return end
+	model:SetAttribute("__LS_RP_Hooked", true)
+	local hum=model:FindFirstChildOfClass("Humanoid")
+	local function bind(anim)
+		if not anim then return end
+		anim.AnimationPlayed:Connect(function(track)
+			if not am.Enabled or not am.AnimScan then return end
+			if trackLooksHostile(track) then
+				local ok=evaluateThreat(model, am.Radius+4)
+				if ok then FireDodge() end
+			end
+		end)
+	end
+	if hum then
+		local animator=hum:FindFirstChildOfClass("Animator")
+		if animator then bind(animator) end
+		hum.ChildAdded:Connect(function(ch)
+			if ch:IsA("Animator") then bind(ch) end
+		end)
+	end
+	model.ChildAdded:Connect(function(ch)
+		if ch:IsA("Humanoid") then
+			local animator=ch:FindFirstChildOfClass("Animator")
+			if animator then bind(animator) end
+			ch.ChildAdded:Connect(function(c2)
+				if c2:IsA("Animator") then bind(c2) end
+			end)
+		end
+	end)
+end
 
+local function AutoDodge_FUNC(on)
+	o.disconnectAll(dodgeConns)
+	if not on then return end
+
+	local folder=A
+	if not folder then
+		local playersFolder=b:FindFirstChild("Players")
+		folder=playersFolder and playersFolder:FindFirstChild("Survivors")
+	end
+	if folder then
+		for _,surv in ipairs(folder:GetChildren()) do
+			if surv:IsA("Model") then hookSurvivorAnimator(surv) end
+		end
+		table.insert(dodgeConns, folder.ChildAdded:Connect(function(ch)
+			if ch:IsA("Model") then
+				task.defer(hookSurvivorAnimator, ch)
+			end
+		end))
+	end
+
+	if am.ProximityScan then
+		local acc=0
+		table.insert(dodgeConns, f.Heartbeat:Connect(function(dt)
+			if not am.Enabled then return end
+			acc=acc+dt
+			if acc<0.08 then return end
+			acc=0
+			if tick()-lastFire<am.Cooldown then return end
+			local char=r.Character
+			if not char or not isKillerChar(char) then return end
+			scanSurvivors(am.Radius*0.85)
+		end))
+	end
 end
 
 al:AddSection'Auto Dodge'
 
 al:AddToggle{
-Name='Auto Raging Pace/404',
-Description='Punch/Slash/Dagger/Shoot/Axe',
-Callback=function(aq)
-am.Enabled=aq
-AutoDodge_FUNC(aq)
-end
+	Name='Auto Raging Pace/404',
+	Description='Auto-activate on punch/slash/dagger/shoot nearby',
+	Default=C.AutoRagingPace,
+	Callback=function(aq)
+		am.Enabled=aq
+		C.AutoRagingPace=aq
+		AutoDodge_FUNC(aq)
+	end
 }
 
 al:AddSlider{
-Name='Dodge Radius',
-Min=5,
-Max=40,
-Default=18,
-Callback=function(aq)
-am.Radius=aq
-end
+	Name='Dodge Radius',
+	Min=5,
+	Max=45,
+	Default=C.RagingPaceDistance or 18,
+	Callback=function(aq)
+		am.Radius=aq
+		C.RagingPaceDistance=aq
+	end
 }
+
+al:AddToggle{
+	Name='Require Threat Facing You',
+	Description='Only dodge if the survivor is looking toward you',
+	Default=true,
+	Callback=function(aq)
+		am.RequireFacing=aq
+	end
+}
+
+al:AddToggle{
+	Name='Animation Detection',
+	Description='Also trigger from survivor attack animations',
+	Default=true,
+	Callback=function(aq)
+		am.AnimScan=aq
+	end
+}
+
+al:AddSlider{
+	Name='Prediction Lead (sec)',
+	Description='React slightly early to approaching threats',
+	Min=0,
+	Max=0.35,
+	Default=0.12,
+	Callback=function(aq)
+		am.PredictLead=aq
+	end
+}
+
+-- ===== Auto Dodge Shed / Jane Doe (killer sidestep) =====
+-- While you play a killer, sidesteps Shedletsky's slash and Jane Doe's hatchet dash automatically.
+do
+	local RS=game:GetService("RunService")
+	local RepStorage=game:GetService("ReplicatedStorage")
+	local WS=game:GetService("Workspace")
+	local TweenSvc=game:GetService("TweenService")
+	local LP=game:GetService("Players").LocalPlayer
+	local RENDER_NAME="__LS_SHED_DODGE"
+
+	local prev=getgenv().__LS_SHEDDODGE
+	if prev and prev.unload then pcall(prev.unload) end
+	local SD={enabled=false,alert=true}
+	getgenv().__LS_SHEDDODGE=SD
+
+	-- Threat distances & timings
+	local SHED_TRIGGER,SHED_SAFE,SHED_TIME=15.5,19.5,0.62
+	local JANE_TRIGGER,JANE_SAFE,JANE_TIME=26.0,28.0,0.85
+	local MAX_TRIGGER=math.max(SHED_TRIGGER,JANE_TRIGGER)
+	local COOLDOWN=1.65
+	local ALERT_TIME=2.0
+	local RAY_OFFSET=Vector3.new(0,1.5,0)
+	local FADE=TweenInfo.new(0.25,Enum.EasingStyle.Quad,Enum.EasingDirection.Out)
+
+	local slashIds={["116618003477002"]=true}
+	local dodgedAt=setmetatable({},{__mode="k"})
+
+	local function collectIds(val)
+		local t=type(val)
+		if t=="string" or t=="number" then
+			local id=tostring(val):match("%d+")
+			if id then slashIds[id]=true end
+		elseif t=="table" then
+			for _,v in pairs(val) do collectIds(v) end
+		end
+	end
+	local function loadSlashConfig(folder)
+		local cfgMod=folder and folder:FindFirstChild("Config")
+		if not cfgMod then return end
+		local ok,cfg=pcall(require,cfgMod)
+		if ok and type(cfg)=="table" and cfg.Animations then collectIds(cfg.Animations.Slash) end
+	end
+	pcall(function()
+		local assets=RepStorage:FindFirstChild("Assets")
+		local surv=assets and assets:FindFirstChild("Survivors")
+		loadSlashConfig(surv and surv:FindFirstChild("Shedletsky"))
+		local skins=assets and assets:FindFirstChild("Skins")
+		skins=skins and skins:FindFirstChild("Survivors")
+		skins=skins and skins:FindFirstChild("Shedletsky")
+		if skins then
+			for _,skinFolder in ipairs(skins:GetChildren()) do loadSlashConfig(skinFolder) end
+		end
+	end)
+
+	local rayParams=RaycastParams.new()
+	rayParams.FilterType=Enum.RaycastFilterType.Exclude
+	rayParams.RespectCanCollide=true
+	rayParams.IgnoreWater=true
+
+	local function getKillerContext()
+		local char=LP.Character
+		local pf=char and WS:FindFirstChild("Players")
+		local kf=pf and pf:FindFirstChild("Killers")
+		local sf=pf and pf:FindFirstChild("Survivors")
+		if not (kf and sf and char.Parent==kf) then return nil end
+		local map=WS:FindFirstChild("Map")
+		local ingame=map and map:FindFirstChild("Ingame")
+		if not (ingame and ingame:FindFirstChild("Map")) then return nil end
+		local hum=char:FindFirstChildOfClass("Humanoid")
+		local root=char:FindFirstChild("HumanoidRootPart")
+		if not (hum and hum.Health>0 and root) then return nil end
+		return char,root,hum,sf,pf
+	end
+
+	local function isShedletsky(model)
+		if not model:IsA("Model") then return false end
+		if model.Name=="Shedletsky" then return true end
+		local attr=model:GetAttribute("CharacterName") or model:GetAttribute("ActorDisplayName")
+		return type(attr)=="string" and attr:lower()=="shedletsky"
+	end
+
+	local function isJaneDoe(model)
+		if not model:IsA("Model") then return false end
+		local name=model.Name:lower()
+		if name:find("janedoe",1,true) or name:find("jane doe",1,true) then return true end
+		local attr=model:GetAttribute("CharacterName") or model:GetAttribute("ActorDisplayName")
+		if type(attr)=="string" then
+			local a=attr:lower()
+			return a:find("janedoe",1,true)~=nil or a:find("jane doe",1,true)~=nil
+		end
+		return false
+	end
+
+	local function isShedSlashing(model)
+		local hum=model:FindFirstChildOfClass("Humanoid")
+		local animator=hum and hum:FindFirstChildOfClass("Animator")
+		if animator then
+			for _,track in ipairs(animator:GetPlayingAnimationTracks()) do
+				if track.IsPlaying and track.WeightTarget>0 and track.TimePosition<0.55 then
+					local anim=track.Animation
+					local id=anim and tostring(anim.AnimationId):match("%d+")
+					if (id and slashIds[id]) or (anim and tostring(anim.Name):lower():find("slash",1,true)) then
+						return true
+					end
+				end
+			end
+		end
+		local sword=model:FindFirstChild("Sword")
+		return sword~=nil and sword:IsA("BasePart") and sword.Transparency<0.35
+	end
+
+	local function isJaneHatcheting(model,hrp)
+		local sm=model:FindFirstChild("SpeedMultipliers")
+		if sm and sm:FindFirstChild("jdaw") then return true end
+		if hrp and hrp:FindFirstChildOfClass("LinearVelocity") then
+			return not (sm and sm:FindFirstChild("JDEndlagAxe"))
+		end
+		return false
+	end
+
+	local function pickDodgeDir(myPos,threatRoot,playersFolder,preferLateral)
+		rayParams.FilterDescendantsInstances={playersFolder}
+		local away=Vector3.new(myPos.X-threatRoot.Position.X,0,myPos.Z-threatRoot.Position.Z)
+		if away.Magnitude<0.05 then
+			local look=threatRoot.CFrame.LookVector
+			away=Vector3.new(-look.X,0,-look.Z)
+		end
+		away=away.Magnitude>0.05 and away.Unit or Vector3.zAxis
+		local right=Vector3.new(-away.Z,0,away.X)
+		local candidates
+		if preferLateral then
+			local look=threatRoot.CFrame.LookVector
+			local lookFlat=Vector3.new(look.X,0,look.Z)
+			local side=lookFlat.Magnitude>0.05 and Vector3.new(-lookFlat.Unit.Z,0,lookFlat.Unit.X) or right
+			candidates={side,-side,away}
+		else
+			candidates={away,right,-right}
+		end
+		local bestDir,bestDist=candidates[1],-1
+		local origin=myPos+RAY_OFFSET
+		for _,dir in ipairs(candidates) do
+			local hit=WS:Raycast(origin,dir*12,rayParams)
+			if not hit then return dir end
+			if hit.Distance>bestDist then bestDist,bestDir=hit.Distance,dir end
+		end
+		return bestDir
+	end
+
+	-- Optional red alert banner (created only when needed)
+	local alertGui,alertFrame,alertStroke,alertLabel
+	local alertToken=0
+	local function ensureAlert()
+		if alertGui and alertGui.Parent then return true end
+		local parent
+		pcall(function() if gethui then parent=gethui() end end)
+		parent=parent or game:GetService("CoreGui")
+		local old=parent:FindFirstChild("LegitsakenDodgeAlert")
+		if old then old:Destroy() end
+		alertGui=Instance.new("ScreenGui")
+		alertGui.Name="LegitsakenDodgeAlert"
+		alertGui.ResetOnSpawn=false
+		alertGui.IgnoreGuiInset=true
+		pcall(function() alertGui.DisplayOrder=50 end)
+		alertFrame=Instance.new("Frame")
+		alertFrame.Size=UDim2.fromOffset(186,26)
+		alertFrame.Position=UDim2.new(0.5,-93,0.085,0)
+		alertFrame.BackgroundColor3=Color3.fromRGB(165,18,24)
+		alertFrame.BackgroundTransparency=1
+		alertFrame.BorderSizePixel=0
+		alertFrame.Visible=false
+		alertFrame.Active=false
+		alertFrame.Parent=alertGui
+		Instance.new("UICorner",alertFrame).CornerRadius=UDim.new(0,6)
+		alertStroke=Instance.new("UIStroke",alertFrame)
+		alertStroke.Color=Color3.fromRGB(255,70,70)
+		alertStroke.Thickness=1
+		alertStroke.Transparency=1
+		alertLabel=Instance.new("TextLabel")
+		alertLabel.Size=UDim2.fromScale(1,1)
+		alertLabel.BackgroundTransparency=1
+		alertLabel.Font=Enum.Font.GothamBold
+		alertLabel.TextSize=12
+		alertLabel.TextColor3=Color3.fromRGB(255,235,235)
+		alertLabel.TextTransparency=1
+		alertLabel.Text=""
+		alertLabel.Parent=alertFrame
+		alertGui.Parent=parent
+		return true
+	end
+
+	local function triggerAlert(text)
+		if not SD.alert then return end
+		if not ensureAlert() then return end
+		alertToken+=1
+		local token=alertToken
+		alertLabel.Text=text
+		alertFrame.Visible=true
+		alertFrame.BackgroundTransparency=0.25
+		alertStroke.Transparency=0.2
+		alertLabel.TextTransparency=0
+		task.delay(ALERT_TIME,function()
+			if alertToken~=token or not alertFrame.Parent then return end
+			TweenSvc:Create(alertFrame,FADE,{BackgroundTransparency=1}):Play()
+			TweenSvc:Create(alertStroke,FADE,{Transparency=1}):Play()
+			local tl=TweenSvc:Create(alertLabel,FADE,{TextTransparency=1})
+			tl:Play()
+			tl.Completed:Once(function()
+				if alertToken==token and alertFrame.Parent then alertFrame.Visible=false end
+			end)
+		end)
+	end
+
+	-- Dodge state
+	local dodgeUntil,dodgeTarget,dodgeDir,dodgeHum=0,nil,nil,nil
+	local dodgeSafeDist=SHED_SAFE
+
+	local function clearDodgeMove()
+		dodgeUntil,dodgeTarget,dodgeDir=0,nil,nil
+		if dodgeHum and dodgeHum.Parent then
+			pcall(dodgeHum.Move,dodgeHum,Vector3.zero,false)
+		end
+		dodgeHum=nil
+	end
+
+	local function startDodge(model,myPos,sRoot,hum,playersFolder,safeDist,duration,lateral,label,now)
+		dodgedAt[model]=now
+		dodgeTarget=model
+		dodgeHum=hum
+		dodgeSafeDist=safeDist
+		dodgeDir=pickDodgeDir(myPos,sRoot,playersFolder,lateral)
+		dodgeUntil=now+duration
+		hum:Move(dodgeDir,false)
+		triggerAlert(label)
+	end
+
+	local function onStep()
+		local char,root,hum,survivors,playersFolder=getKillerContext()
+		if not char or not SD.enabled then
+			if dodgeUntil>0 then clearDodgeMove() end
+			return
+		end
+		local now=os.clock()
+		local myPos=root.Position
+
+		if now<dodgeUntil and dodgeTarget and dodgeTarget.Parent and dodgeDir then
+			local tRoot=dodgeTarget:FindFirstChild("HumanoidRootPart")
+			if tRoot and (myPos-tRoot.Position).Magnitude<dodgeSafeDist then
+				dodgeHum=hum
+				hum:Move(dodgeDir,false)
+				return
+			end
+			clearDodgeMove()
+		elseif dodgeUntil>0 then
+			clearDodgeMove()
+		end
+
+		for _,model in ipairs(survivors:GetChildren()) do
+			if (now-(dodgedAt[model] or 0))<COOLDOWN then continue end
+			local sRoot=model:FindFirstChild("HumanoidRootPart")
+			if not sRoot then continue end
+			local dist=(myPos-sRoot.Position).Magnitude
+			if dist>MAX_TRIGGER then continue end
+			if dist<=SHED_TRIGGER and isShedletsky(model) and isShedSlashing(model) then
+				startDodge(model,myPos,sRoot,hum,playersFolder,SHED_SAFE,SHED_TIME,false,"SHEDLETSKY SLASH",now)
+				break
+			elseif dist<=JANE_TRIGGER and isJaneDoe(model) and isJaneHatcheting(model,sRoot) then
+				startDodge(model,myPos,sRoot,hum,playersFolder,JANE_SAFE,JANE_TIME,true,"JANE DOE HATCHET",now)
+				break
+			end
+		end
+	end
+
+	local function setEnabled(on)
+		SD.enabled=on
+		pcall(RS.UnbindFromRenderStep,RS,RENDER_NAME)
+		if on then
+			RS:BindToRenderStep(RENDER_NAME,Enum.RenderPriority.Input.Value+1,function()
+				pcall(onStep)
+			end)
+		else
+			clearDodgeMove()
+		end
+	end
+
+	SD.unload=function()
+		setEnabled(false)
+		alertToken+=1
+		if alertGui then pcall(function() alertGui:Destroy() end) alertGui=nil end
+	end
+
+	al:AddToggle{
+		Name="Auto Dodge Shed / Jane Doe",
+		Description="Sidesteps Shed slash, Jane hatchet",
+		Callback=function(v) setEnabled(v) end
+	}
+	al:AddToggle{
+		Name="Dodge Alert Banner",
+		Description="Red warning when it dodges",
+		Default=true,
+		Callback=function(v) SD.alert=v end
+	}
+end
 
 al:AddSection'Anti Backstab'
 
@@ -13408,6 +13817,447 @@ Name="Noli",
 Elems={aQ,aR,aS,aT,aU,aY}
 }
 
+-- ===== Smart Silent Aim Nova (Noli) =====
+-- Answers the game's GetMousePosition / GetCameraCF requests with a predicted aim point while you play Noli.
+-- Works alongside Noli Rush and Auto Detonate Nova (requests that are not for Nova pass straight through).
+do
+	local RS=game:GetService("RunService")
+	local RepStorage=game:GetService("ReplicatedStorage")
+	local StatsService=game:GetService("Stats")
+	local WS=game:GetService("Workspace")
+	local LP=game:GetService("Players").LocalPlayer
+
+	-- Clean up a previous run of this feature (re-execute safe)
+	local old=getgenv().__LS_NOVA
+	if old then
+		old.dead=true
+		old.enabled=false
+		if old.hb then pcall(function() old.hb:Disconnect() end) end
+		pcall(function()
+			if old.remote and old.origInvoke and typeof(getcallbackvalue)=="function"
+				and getcallbackvalue(old.remote,"OnClientInvoke")==old.handler then
+				old.remote.OnClientInvoke=old.origInvoke
+			end
+		end)
+	end
+
+	local NV={
+		enabled=false,
+		dead=false,
+		hooked=false,
+		remote=nil,
+		origInvoke=nil,
+		hb=nil,
+		handler=nil,
+	}
+	getgenv().__LS_NOVA=NV
+
+	local CFG={
+		Predict=true,          -- With Predictions Mode
+		UsePing=true,          -- ping compensation
+		OverWall=true,
+		MaxRange=60,
+		AimOffset=0.2,
+		ProjectileSpeed=80,
+		WindupDelay=0.70,
+		ExplosionRadius=26,
+		ToFIterations=6,
+		PingFactor=1.0,
+		MinPing=0.03,
+		MaxPing=0.45,
+		ObstacleRadius=0.9,
+		HeadOffsetAboveRoot=2.2,
+		DirectHeadOffset=0.25,
+		ExtraAboveHead=0.85,
+		MaxHeightAboveHead=2.6,
+		DropBehindFactor=0.15,
+		VelBlend=0.60,
+		MoveDirBlend=0.25,
+		WalkSpeedThreshold=17.5,
+		WalkLeadMult=1.20, WalkExtraLead=0.06, WalkVelSmooth=0.72, WalkMinConf=0.65,
+		SprintLeadMult=1.12, SprintExtraLead=0.04, SprintVelSmooth=0.60, SprintMinConf=0.50,
+		AccelSmooth=0.25,
+		AccelClamp=95,
+		GroundAccelWeight=0.18,
+		JukeDotThreshold=0.05,
+		ConfRecovery=6.0,
+		MaxLeadTime=1.85,
+		SpeedCap=34,
+		WallClamp=true,
+		CrosshairWeight=1.0,
+		DistanceWeight=1.15,
+	}
+
+	local rayParams=RaycastParams.new()
+	rayParams.FilterType=Enum.RaycastFilterType.Exclude
+	rayParams.IgnoreWater=true
+	local ceilParams=RaycastParams.new()
+	ceilParams.FilterType=Enum.RaycastFilterType.Exclude
+	ceilParams.IgnoreWater=true
+
+	local motion=setmetatable({},{__mode="k"})
+	local cachedPing,lastPingAt=0.06,0
+
+	local function isNoli(char)
+		if not char then return false end
+		local name=tostring(char:GetAttribute("CharacterName") or char:GetAttribute("ActorName") or char.Name):lower()
+		return name:find("noli",1,true)~=nil
+	end
+
+	local function localContext()
+		local char=LP.Character
+		if not char or not isNoli(char) then return nil end
+		local root=char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+		if not root then return nil end
+		return root,char
+	end
+
+	local function getSpawn(root)
+		local hum=root.Parent and root.Parent:FindFirstChildOfClass("Humanoid")
+		local hip=hum and hum.HipHeight or 1.35
+		return root.Position+Vector3.new(0,(hip+root.Size.Y*0.5)*0.6,0)
+	end
+
+	local function getPing()
+		if not CFG.UsePing then return 0 end
+		local now=os.clock()
+		if now-lastPingAt>=0.25 then
+			lastPingAt=now
+			local ok,ms=pcall(function() return StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+			if ok and type(ms)=="number" and ms==ms then
+				cachedPing=math.clamp((ms/1000)*CFG.PingFactor,CFG.MinPing,CFG.MaxPing)
+			else
+				local ok2,sec=pcall(function() return LP:GetNetworkPing() end)
+				if ok2 and type(sec)=="number" and sec==sec then
+					cachedPing=math.clamp(sec*CFG.PingFactor,CFG.MinPing,CFG.MaxPing)
+				end
+			end
+		end
+		return cachedPing
+	end
+
+	local function eachSurvivor(char,visit)
+		local pf=WS:FindFirstChild("Players")
+		local folder=pf and pf:FindFirstChild("Survivors")
+		if not folder then return end
+		for _,model in ipairs(folder:GetChildren()) do
+			if model~=char and model:IsA("Model") then
+				local root=model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+				local hum=model:FindFirstChildOfClass("Humanoid")
+				if root and hum and hum.Health>0 then visit(root,hum,model) end
+			end
+		end
+	end
+
+	local function buildObstacleFilter(char,targetModel)
+		local ignore={}
+		if char then table.insert(ignore,char) end
+		if targetModel then table.insert(ignore,targetModel) end
+		local pf=WS:FindFirstChild("Players")
+		local hb=WS:FindFirstChild("Hitboxes")
+		if pf then table.insert(ignore,pf) end
+		if hb then table.insert(ignore,hb) end
+		return ignore
+	end
+
+	-- Velocity / acceleration sampling (smoothed, juke aware)
+	local function sampleTarget(root,hum)
+		local pos,now=root.Position,os.clock()
+		local state=hum:GetState()
+		local airborne=state==Enum.HumanoidStateType.Freefall or state==Enum.HumanoidStateType.Jumping
+		local asmVel=root.AssemblyLinearVelocity
+		local d=motion[root]
+		if not d then
+			motion[root]={pos=pos,time=now,vel=asmVel,lastVel=asmVel,accel=Vector3.zero,conf=1.0,airborne=airborne,isWalking=false}
+			return
+		end
+		local dt=now-d.time
+		if dt<0.016 then return end
+
+		local rawVel=((pos-d.pos)/dt):Lerp(asmVel,1-CFG.VelBlend)
+		local flatRaw=Vector3.new(rawVel.X,0,rawVel.Z)
+
+		local moveDir=hum.MoveDirection
+		if moveDir.Magnitude>0.1 then
+			local desired=math.max(flatRaw.Magnitude,math.min(hum.WalkSpeed,CFG.SpeedCap))
+			local moveVel=Vector3.new(moveDir.X,0,moveDir.Z).Unit*desired
+			flatRaw=flatRaw:Lerp(moveVel,flatRaw.Magnitude<2.0 and 0.65 or CFG.MoveDirBlend)
+			rawVel=Vector3.new(flatRaw.X,rawVel.Y,flatRaw.Z)
+		end
+		if flatRaw.Magnitude>CFG.SpeedCap then
+			flatRaw=flatRaw.Unit*CFG.SpeedCap
+			rawVel=Vector3.new(flatRaw.X,rawVel.Y,flatRaw.Z)
+		end
+
+		local isWalking=flatRaw.Magnitude>=1.5 and flatRaw.Magnitude<=CFG.WalkSpeedThreshold
+		local minConf=isWalking and CFG.WalkMinConf or CFG.SprintMinConf
+		local velSmooth=isWalking and CFG.WalkVelSmooth or CFG.SprintVelSmooth
+
+		local prevFlat=Vector3.new(d.vel.X,0,d.vel.Z)
+		if prevFlat.Magnitude>2 and flatRaw.Magnitude>2 then
+			local dot=prevFlat.Unit:Dot(flatRaw.Unit)
+			if dot<CFG.JukeDotThreshold then
+				d.conf=math.min(d.conf,math.clamp((dot+1)*0.5,minConf,1))
+				d.accel=d.accel*0.3
+			else
+				d.conf=math.min(1.0,d.conf+dt*CFG.ConfRecovery)
+			end
+		else
+			d.conf=math.min(1.0,d.conf+dt*CFG.ConfRecovery)
+		end
+
+		d.vel=d.vel:Lerp(rawVel,velSmooth)
+		local rawAccel=(d.vel-d.lastVel)/dt
+		if rawAccel.Magnitude>CFG.AccelClamp then rawAccel=rawAccel.Unit*CFG.AccelClamp end
+		local w=airborne and 0.15 or CFG.GroundAccelWeight
+		d.accel=d.accel:Lerp(Vector3.new(rawAccel.X*w,0,rawAccel.Z*w),CFG.AccelSmooth)
+		d.lastVel,d.pos,d.time,d.airborne,d.isWalking=d.vel,pos,now,airborne,isWalking
+	end
+
+	-- Kinematic prediction: p = p0 + v*t + 0.5*a*t^2 (gravity applied while airborne), t = flight time + windup + ping
+	local function predictPos(root,leadTime)
+		local base=root.Position+Vector3.new(0,CFG.AimOffset,0)
+		if not CFG.Predict then return base end
+		local d=motion[root]
+		local vel=d and d.vel or root.AssemblyLinearVelocity
+		local accel=d and d.accel or Vector3.zero
+		local conf=d and d.conf or 1.0
+		local airborne=d and d.airborne or false
+		local flatSpeed=Vector3.new(vel.X,0,vel.Z).Magnitude
+
+		local isWalking=d and d.isWalking or (flatSpeed>=1.5 and flatSpeed<=CFG.WalkSpeedThreshold)
+		local leadMult=isWalking and CFG.WalkLeadMult or CFG.SprintLeadMult
+		local extra=isWalking and CFG.WalkExtraLead or CFG.SprintExtraLead
+		local t=math.clamp((leadTime+extra)*leadMult,0,CFG.MaxLeadTime)
+
+		local et=t*conf
+		local hx=vel.X*et+0.5*accel.X*et*et
+		local hz=vel.Z*et+0.5*accel.Z*et*et
+		local vy=airborne and (vel.Y*t-0.5*WS.Gravity*t*t) or (vel.Y*et)
+		local pred=base+Vector3.new(hx,vy,hz)
+
+		if CFG.WallClamp then
+			local moveVec=pred-base
+			if moveVec.Magnitude>1.0 then
+				rayParams.FilterDescendantsInstances=buildObstacleFilter(LP.Character,root.Parent)
+				local hit=WS:Raycast(base,moveVec,rayParams)
+				if hit then pred=hit.Position-moveVec.Unit*1.2 end
+			end
+		end
+		return pred
+	end
+
+	local function getHeadCenterY(targetRoot,targetModel,predictedPos)
+		local deltaFromRootY=predictedPos.Y-targetRoot.Position.Y
+		local headPart=targetModel and targetModel:FindFirstChild("Head")
+		if headPart and headPart:IsA("BasePart") then
+			return headPart.Position.Y+deltaFromRootY+CFG.DirectHeadOffset
+		end
+		return predictedPos.Y+CFG.HeadOffsetAboveRoot+CFG.DirectHeadOffset
+	end
+
+	local function calibratedHeadAim(spawn,predictedPos,targetRoot,targetModel,char)
+		local headCenterY=getHeadCenterY(targetRoot,targetModel,predictedPos)
+		if not CFG.OverWall then
+			return Vector3.new(predictedPos.X,headCenterY,predictedPos.Z)
+		end
+		local ignore=buildObstacleFilter(char,targetModel)
+		rayParams.FilterDescendantsInstances=ignore
+
+		local toTarget=predictedPos-spawn
+		local survivorDist=toTarget.Magnitude
+		if survivorDist<0.5 then
+			return Vector3.new(predictedPos.X,headCenterY,predictedPos.Z)
+		end
+		local wallHit=WS:Spherecast(spawn,CFG.ObstacleRadius,toTarget,rayParams)
+		if not wallHit or not wallHit.Instance then
+			return Vector3.new(predictedPos.X,headCenterY,predictedPos.Z)
+		end
+
+		local wallDist=(wallHit.Position-spawn).Magnitude
+		local proximity=1-math.clamp(wallDist/math.max(survivorDist,1),0,1)
+		local lift=CFG.ExtraAboveHead*(0.45+0.55*proximity)
+		local targetY=math.clamp(headCenterY+lift,headCenterY,headCenterY+CFG.MaxHeightAboveHead)
+
+		ceilParams.FilterDescendantsInstances=ignore
+		local ceilHit=WS:Raycast(Vector3.new(predictedPos.X,targetY+12,predictedPos.Z),Vector3.new(0,-16,0),ceilParams)
+		if ceilHit and ceilHit.Position.Y>predictedPos.Y+1.0 then
+			targetY=math.min(targetY,ceilHit.Position.Y-0.8)
+		end
+
+		local flatDelta=Vector3.new(predictedPos.X-spawn.X,0,predictedPos.Z-spawn.Z)
+		if flatDelta.Magnitude<0.01 then
+			return Vector3.new(predictedPos.X,targetY,predictedPos.Z)
+		end
+		local pullBack=math.clamp(CFG.ExplosionRadius*CFG.DropBehindFactor,0,math.max(survivorDist-wallDist,0)*0.35)
+		local aimXZ=predictedPos-flatDelta.Unit*pullBack
+		return Vector3.new(aimXZ.X,targetY,aimXZ.Z)
+	end
+
+	-- Solve time of flight iteratively: aim point <-> flight time depend on each other
+	local function solveAim(targetRoot,targetModel,char,spawn)
+		local speed=math.max(CFG.ProjectileSpeed,1)
+		local baseDelay=CFG.WindupDelay+getPing()
+		if not CFG.Predict then
+			return calibratedHeadAim(spawn,predictPos(targetRoot,0),targetRoot,targetModel,char)
+		end
+		local t=(targetRoot.Position-spawn).Magnitude/speed
+		local aimPos=targetRoot.Position
+		for _=1,CFG.ToFIterations do
+			local pred=predictPos(targetRoot,t+baseDelay)
+			aimPos=calibratedHeadAim(spawn,pred,targetRoot,targetModel,char)
+			local newT=(aimPos-spawn).Magnitude/speed
+			if math.abs(newT-t)<0.008 then break end
+			t=newT
+		end
+		return aimPos
+	end
+
+	local function pickTarget(char,myRoot)
+		local cam=WS.CurrentCamera
+		if not cam then return nil,nil end
+		local center=cam.ViewportSize*0.5
+		local bestRoot,bestModel,bestScore
+		eachSurvivor(char,function(root,_,model)
+			local dist=(root.Position-myRoot.Position).Magnitude
+			if dist>=CFG.MaxRange then return end
+			local scr,onScreen=cam:WorldToViewportPoint(root.Position)
+			local score=(onScreen and (Vector2.new(scr.X,scr.Y)-center).Magnitude or 10000)*CFG.CrosshairWeight+dist*CFG.DistanceWeight
+			if not bestScore or score<bestScore then
+				bestRoot,bestModel,bestScore=root,model,score
+			end
+		end)
+		return bestRoot,bestModel
+	end
+
+	local function answer(request)
+		local myRoot,char=localContext()
+		if not myRoot then return nil end
+		local targetRoot,targetModel=pickTarget(char,myRoot)
+		if not targetRoot or (targetRoot.Position-myRoot.Position).Magnitude>=CFG.MaxRange then return nil end
+		local aimPos=solveAim(targetRoot,targetModel,char,getSpawn(myRoot))
+		if request=="GetMousePosition" then return aimPos end
+		local cam=WS.CurrentCamera
+		return cam and CFrame.lookAt(cam.CFrame.Position,aimPos) or nil
+	end
+
+	NV.handler=function(request,...)
+		if NV.enabled and not NV.dead and (request=="GetMousePosition" or request=="GetCameraCF") then
+			local ok,res=pcall(answer,request)
+			if ok and res~=nil then return res end
+		end
+		if NV.origInvoke then return NV.origInvoke(request,...) end
+	end
+
+	local function notify(text)
+		pcall(function() E:Notification{Name="Smart Silent Aim Nova",Description=text,Duration=3} end)
+	end
+
+	local function installHook()
+		if NV.hooked then return end
+		task.spawn(function()
+			local ok,found=pcall(function()
+				return RepStorage:WaitForChild("Modules",10):WaitForChild("Network",10):WaitForChild("Network",10):WaitForChild("RemoteFunction",10)
+			end)
+			if not ok or not found or NV.dead then
+				notify("Could not find the network remote")
+				return
+			end
+			NV.remote=found
+			local okCb,cur=pcall(function()
+				if typeof(getcallbackvalue)=="function" then return getcallbackvalue(found,"OnClientInvoke") end
+				return found.OnClientInvoke
+			end)
+			if okCb then
+				NV.origInvoke=cur
+				found.OnClientInvoke=NV.handler
+				NV.hooked=true
+			else
+				notify("Your executor does not support this hook")
+			end
+		end)
+	end
+
+	local function setEnabled(on)
+		NV.enabled=on
+		if NV.hb then pcall(function() NV.hb:Disconnect() end) NV.hb=nil end
+		if on then
+			installHook()
+			NV.hb=RS.Heartbeat:Connect(function()
+				local myRoot,char=localContext()
+				if myRoot then eachSurvivor(char,sampleTarget) end
+			end)
+		else
+			table.clear(motion)
+		end
+	end
+
+	local nvMain=al:AddToggle{
+		Name="Smart Silent Aim Nova",
+		Description="Aims Nova at the best survivor",
+		Callback=function(v) setEnabled(v) end
+	}
+	local nvPredict=al:AddToggle{
+		Name="With Predictions Mode",
+		Description="Velocity + ping based lead",
+		Default=true,
+		Callback=function(v) CFG.Predict=v end
+	}
+	local nvPing=al:AddToggle{
+		Name="Ping Compensation",
+		Description="Adds your ping to the lead time",
+		Default=true,
+		Callback=function(v) CFG.UsePing=v end
+	}
+	local nvWall=al:AddToggle{
+		Name="Over-Wall Aim",
+		Description="Lifts the aim over walls",
+		Default=true,
+		Callback=function(v) CFG.OverWall=v end
+	}
+	local nvRange=al:AddSlider{
+		Name="Max Range",
+		Description="Studs to look for survivors",
+		Min=20,
+		Max=120,
+		Default=60,
+		Decimals=0,
+		Callback=function(v) CFG.MaxRange=tonumber(v) or 60 end
+	}
+	local nvSpeed=al:AddSlider{
+		Name="Projectile Speed",
+		Description="Nova speed (default 80)",
+		Min=40,
+		Max=200,
+		Default=80,
+		Decimals=0,
+		Callback=function(v) CFG.ProjectileSpeed=tonumber(v) or 80 end
+	}
+	local nvWind=al:AddSlider{
+		Name="Windup Delay",
+		Description="Seconds before Nova launches",
+		Min=0.2,
+		Max=1.5,
+		Default=0.7,
+		Decimals=2,
+		Callback=function(v) CFG.WindupDelay=tonumber(v) or 0.7 end
+	}
+	local nvDet=al:AddSlider{
+		Name="Detonate Range",
+		Description="Auto Detonate Nova distance",
+		Min=5,
+		Max=40,
+		Default=10,
+		Decimals=0,
+		Callback=function(v) aX=tonumber(v) or 10 end
+	}
+
+	al:AddList{
+		Name="Smart Silent Aim Nova",
+		Elems={nvMain,nvPredict,nvPing,nvWall,nvRange,nvSpeed,nvWind,nvDet}
+	}
+end
+
 end
 
 do
@@ -14046,7 +14896,7 @@ end
 
 local av=al:AddToggle{
 Name="Infinite Pursuit Hitbox Trail",
-Description="Keeps Demonic Pursuit active until it hits a survivor",
+Description="Keeps Demonic Pursuit until a hit",
 Default=C.SixerInfinitePursuit,
 Callback=function(av)
 C.SixerInfinitePursuit=av
@@ -15131,7 +15981,7 @@ local aV={
 at,
 an:AddToggle{
 Name="No Slowdown From Abilities",
-Description="Neutralizes ability SpeedMultipliers below 1x",
+Description="Ignores speed multipliers below 1x",
 Callback=setNoAbilitySlowdown
 },
 an:AddToggle{
@@ -15687,7 +16537,7 @@ end
 local az=0
 ao:AddToggle{
 Name="Anti AFK Kill",
-Description="Prevents the in-round 60 second AFK death",
+Description="Prevents the 60s in-round AFK death",
 Callback=function(aA)
 C.DisableAFKInsanity=aA
 az+=1
@@ -15938,7 +16788,7 @@ end
 
 ao:AddToggle{
 Name="Device Spoofer",
-Description="Changes the device visible to the server",
+Description="Changes the device the server sees",
 Callback=function(aM)
 aK=aM
 sendServerDevice(aM and aJ or aI)
@@ -17256,223 +18106,438 @@ local ay=E:AddCategory'Misc'
 
 task.wait()
 
--- ========== Performance / Resolution (FPS) ==========
+-- ========== Performance / FPS (v1.7 rebuilt) ==========
 local aPerf = ay:AddTab('Performance','Settings')
 do
-	local Lighting = game:GetService("Lighting")
-	local UserGameSettings = UserSettings():GetService("UserGameSettings")
+	local Lighting=game:GetService("Lighting")
+	local Workspace=game:GetService("Workspace")
+	local RunService=game:GetService("RunService")
+	local UserGameSettings
+	pcall(function() UserGameSettings=UserSettings():GetService("UserGameSettings") end)
 
-	local function applyQualityLevel(level)
-		-- level: 0 = Auto, 1-10 = fixed quality (1 = lowest / more pixelated, better FPS)
-		pcall(function()
-			if level == 0 then
-				UserGameSettings.SavedQualityLevel = Enum.SavedQualitySetting.Automatic
-			else
-				local n = math.clamp(math.floor(tonumber(level) or 3), 1, 10)
-				-- QualityLevel1 .. QualityLevel10
-				local enumName = "QualityLevel" .. tostring(n)
-				local eq = Enum.SavedQualitySetting[enumName]
-				if eq then
-					UserGameSettings.SavedQualityLevel = eq
-				end
-			end
-		end)
-		pcall(function()
-			local n = (level == 0) and 0 or math.clamp(math.floor(tonumber(level) or 3), 1, 10)
-			if n == 0 then
-				settings().Rendering.QualityLevel = Enum.QualityLevel.Automatic
-			else
-				local ql = Enum.QualityLevel["Level0" .. tostring(n)] or Enum.QualityLevel["Level" .. tostring(n)]
-				if ql then
-					settings().Rendering.QualityLevel = ql
-				else
-					-- fallback numeric
-					settings().Rendering.QualityLevel = n
-				end
-			end
-		end)
+	-- Clean up a previous run of this block (re-execute safe)
+	local oldPerf=getgenv().__LS_PERF
+	if oldPerf then
+		oldPerf.alive=false
+		for _,cn in ipairs(oldPerf.conns) do pcall(function() cn:Disconnect() end) end
+		if oldPerf.fpsGui then pcall(function() oldPerf.fpsGui:Destroy() end) end
 	end
+	local PERF={alive=true,conns={}}
+	getgenv().__LS_PERF=PERF
 
-	local function applyLowResMode(on)
-		C.PerfLowResMode = on
-		if on then
-			-- Lowest quality = more blocky/pixelated look + higher FPS
-			applyQualityLevel(1)
-			pcall(function()
-				settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
-			end)
-			pcall(function()
-				settings().Rendering.EditQualityLevel = Enum.QualityLevel.Level01
-			end)
-			-- Soften expensive lighting while low-res is on
-			pcall(function()
-				if not C._perfSavedLighting then
-					C._perfSavedLighting = {
-						GlobalShadows = Lighting.GlobalShadows,
-						Technology = Lighting.Technology,
-					}
-				end
-				Lighting.GlobalShadows = false
-			end)
-		else
-			-- Restore quality to slider / auto
-			if C.PerfQualityEnabled then
-				applyQualityLevel(C.PerfQualityLevel or 3)
-			else
-				applyQualityLevel(0)
-			end
-			pcall(function()
-				if C._perfSavedLighting then
-					Lighting.GlobalShadows = C._perfSavedLighting.GlobalShadows
-				end
-			end)
-		end
+	local function notify(text)
+		pcall(function() E:Notification{Name="Performance",Description=text,Duration=3} end)
 	end
+	local function on(key) return C[key]==true end
 
 	local function applyFpsCap()
-		if C.PerfFpsCapEnabled and type(setfpscap) == "function" then
-			pcall(setfpscap, math.clamp(tonumber(C.PerfFpsCap) or 60, 15, 240))
-		elseif type(setfpscap) == "function" then
-			-- 0 / very high = uncapped on many executors
-			pcall(setfpscap, 0)
+		if type(setfpscap)~="function" then return false end
+		if on("PerfFpsCapEnabled") then
+			pcall(setfpscap,math.clamp(tonumber(C.PerfFpsCap) or 60,15,240))
+		else
+			pcall(setfpscap,0)
 		end
+		return true
 	end
 
-	local function applyShadows(off)
-		C.PerfDisableShadows = off
-		pcall(function()
-			if not C._perfSavedLighting then
-				C._perfSavedLighting = { GlobalShadows = Lighting.GlobalShadows }
+	------------------------------------------------------------------
+	-- Lighting / effects (applied only while a flag is on, restored when off)
+	------------------------------------------------------------------
+	local L0={}
+	local touch={}
+	local FX_CLASSES={"BloomEffect","BlurEffect","ColorCorrectionEffect","SunRaysEffect","DepthOfFieldEffect"}
+
+	local function eachPostFx(cb)
+		local function scan(parent)
+			if not parent then return end
+			for _,e in ipairs(parent:GetChildren()) do
+				for _,cn in ipairs(FX_CLASSES) do
+					if e:IsA(cn) then cb(e) break end
+				end
 			end
-			if off then
-				Lighting.GlobalShadows = false
-			elseif not C.PerfLowResMode then
-				Lighting.GlobalShadows = (C._perfSavedLighting and C._perfSavedLighting.GlobalShadows) ~= false
-			end
-		end)
+		end
+		scan(Lighting)
+		scan(Workspace.CurrentCamera)
 	end
 
-	local function applyPostFX(off)
-		C.PerfDisablePostFX = off
+	local function applyLighting()
 		pcall(function()
-			for _, effect in ipairs(Lighting:GetChildren()) do
-				if effect:IsA("BloomEffect") or effect:IsA("BlurEffect") or effect:IsA("ColorCorrectionEffect")
-					or effect:IsA("SunRaysEffect") or effect:IsA("DepthOfFieldEffect") then
-					if off then
-						if effect:GetAttribute("_ls_was_enabled") == nil then
-							effect:SetAttribute("_ls_was_enabled", effect.Enabled)
+			-- shadows
+			local wantShadow=on("PerfDisableShadows")
+			if wantShadow then
+				if not touch.shadows then touch.shadows=true L0.GlobalShadows=Lighting.GlobalShadows end
+				if Lighting.GlobalShadows then Lighting.GlobalShadows=false end
+			elseif touch.shadows then
+				Lighting.GlobalShadows=L0.GlobalShadows
+				touch.shadows=nil
+			end
+
+			-- post processing
+			local wantFx=on("PerfDisablePostFX")
+			eachPostFx(function(e)
+				if wantFx then
+					if e:GetAttribute("_ls_was_enabled")==nil then e:SetAttribute("_ls_was_enabled",e.Enabled) end
+					if e.Enabled then e.Enabled=false end
+				else
+					local was=e:GetAttribute("_ls_was_enabled")
+					if was~=nil then
+						e.Enabled=was
+						e:SetAttribute("_ls_was_enabled",nil)
+					end
+				end
+			end)
+
+			-- atmosphere / clouds
+			local wantAtmo=on("PerfNoAtmosphere")
+			local terrain=Workspace:FindFirstChildOfClass("Terrain")
+			for _,e in ipairs(Lighting:GetChildren()) do
+				if e:IsA("Atmosphere") then
+					if wantAtmo then
+						if e:GetAttribute("_ls_d")==nil then
+							e:SetAttribute("_ls_d",e.Density)
+							e:SetAttribute("_ls_h",e.Haze)
+							e:SetAttribute("_ls_g",e.Glare)
 						end
-						effect.Enabled = false
-					else
-						local was = effect:GetAttribute("_ls_was_enabled")
-						if was ~= nil then
-							effect.Enabled = was
-						end
+						e.Density=0 e.Haze=0 e.Glare=0
+					elseif e:GetAttribute("_ls_d")~=nil then
+						e.Density=e:GetAttribute("_ls_d")
+						e.Haze=e:GetAttribute("_ls_h")
+						e.Glare=e:GetAttribute("_ls_g")
+						e:SetAttribute("_ls_d",nil)
 					end
 				end
 			end
+			local clouds=terrain and terrain:FindFirstChildOfClass("Clouds")
+			if clouds then
+				if wantAtmo then
+					if clouds:GetAttribute("_ls_c")==nil then clouds:SetAttribute("_ls_c",clouds.Enabled) end
+					clouds.Enabled=false
+				elseif clouds:GetAttribute("_ls_c")~=nil then
+					clouds.Enabled=clouds:GetAttribute("_ls_c")
+					clouds:SetAttribute("_ls_c",nil)
+				end
+			end
+
+			-- water
+			if terrain then
+				if on("PerfFlatWater") then
+					if not touch.water then
+						touch.water=true
+						L0.WS=terrain.WaterWaveSize
+						L0.WV=terrain.WaterWaveSpeed
+						L0.WR=terrain.WaterReflectance
+					end
+					terrain.WaterWaveSize=0
+					terrain.WaterWaveSpeed=0
+					terrain.WaterReflectance=0
+				elseif touch.water then
+					terrain.WaterWaveSize=L0.WS
+					terrain.WaterWaveSpeed=L0.WV
+					terrain.WaterReflectance=L0.WR
+					touch.water=nil
+				end
+			end
+
+			-- compatibility lighting technology
+			if on("PerfCompatLighting") then
+				if not touch.tech and sethiddenproperty and gethiddenproperty then
+					local okT,cur=pcall(gethiddenproperty,Lighting,"Technology")
+					if okT then L0.Tech=cur touch.tech=true end
+				end
+				if touch.tech then pcall(sethiddenproperty,Lighting,"Technology",Enum.Technology.Compatibility) end
+			elseif touch.tech then
+				pcall(sethiddenproperty,Lighting,"Technology",L0.Tech)
+				touch.tech=nil
+			end
 		end)
 	end
 
-	aPerf:AddSection("Resolution / Quality")
-	aPerf:AddButton{
-		Name="How this works",
-		Description="Lower quality = more pixelated look and usually higher FPS",
-		Callback=function() end
-	}
+	------------------------------------------------------------------
+	-- World objects (parts / particles / textures) processed in small time slices
+	------------------------------------------------------------------
+	local savedPart=setmetatable({},{__mode="k"})
+	local savedFx=setmetatable({},{__mode="k"})
+	local savedTex=setmetatable({},{__mode="k"})
+	local SMOOTH=Enum.Material.SmoothPlastic
+	local KEEP_MAT={[Enum.Material.Neon]=true,[Enum.Material.ForceField]=true,[Enum.Material.Glass]=true}
+	local FX_EMITTERS={ParticleEmitter=true,Trail=true,Beam=true,Smoke=true,Fire=true,Sparkles=true}
 
-	aPerf:AddToggle{
-		Name="Enable Quality Override",
-		Description="Apply the quality level below (disable for Roblox Auto)",
-		Default=C.PerfQualityEnabled,
-		Callback=function(v)
-			C.PerfQualityEnabled = v
-			if v then
-				applyQualityLevel(C.PerfQualityLevel or 3)
-			else
-				if not C.PerfLowResMode then
-					applyQualityLevel(0)
+	local function inCharacters(inst)
+		local folder=Workspace:FindFirstChild("Players")
+		return folder~=nil and inst:IsDescendantOf(folder)
+	end
+
+	local function sync(inst)
+		pcall(function()
+			if inst:IsA("BasePart") then
+				if inst:IsA("Terrain") then return end
+				local saved=savedPart[inst]
+				if on("PerfSimplifyParts") and not inCharacters(inst) then
+					if not saved then
+						saved={M=inst.Material,R=inst.Reflectance,S=inst.CastShadow}
+						savedPart[inst]=saved
+					end
+					if inst.CastShadow then inst.CastShadow=false end
+					if inst.Reflectance~=0 then inst.Reflectance=0 end
+					if inst.Transparency<=0.01 and not KEEP_MAT[saved.M] and inst.Material~=SMOOTH then
+						inst.Material=SMOOTH
+					end
+				elseif saved then
+					inst.Material=saved.M
+					inst.Reflectance=saved.R
+					inst.CastShadow=saved.S
+					savedPart[inst]=nil
+				end
+			elseif FX_EMITTERS[inst.ClassName] then
+				local saved=savedFx[inst]
+				if on("PerfNoParticles") then
+					if saved==nil then
+						savedFx[inst]=inst.Enabled
+					end
+					if inst.Enabled then inst.Enabled=false end
+				elseif saved~=nil then
+					inst.Enabled=saved
+					savedFx[inst]=nil
+				end
+			elseif inst:IsA("Decal") then
+				local saved=savedTex[inst]
+				if on("PerfNoTextures") and not inCharacters(inst) then
+					if saved==nil then savedTex[inst]=inst.Transparency end
+					if inst.Transparency<1 then inst.Transparency=1 end
+				elseif saved~=nil then
+					inst.Transparency=saved
+					savedTex[inst]=nil
 				end
 			end
-		end
-	}
+		end)
+	end
 
-	aPerf:AddSlider{
-		Name="Quality Level (1=lowest)",
-		Description="1 = pixelated / best FPS, 10 = highest quality",
-		Min=1,
-		Max=10,
-		Default=tonumber(C.PerfQualityLevel) or 3,
-		Callback=function(v)
-			C.PerfQualityLevel = math.clamp(math.floor(tonumber(v) or 3), 1, 10)
-			if C.PerfQualityEnabled and not C.PerfLowResMode then
-				applyQualityLevel(C.PerfQualityLevel)
+	local queue,qHead={},1
+	local hookConn
+	local function anyWorldFlag()
+		return on("PerfSimplifyParts") or on("PerfNoParticles") or on("PerfNoTextures")
+	end
+
+	PERF.conns[#PERF.conns+1]=RunService.Heartbeat:Connect(function()
+		if qHead>#queue then
+			if qHead>1 then queue={} qHead=1 end
+			return
+		end
+		local t0=os.clock()
+		while qHead<=#queue and (os.clock()-t0)<0.004 do
+			local inst=queue[qHead]
+			queue[qHead]=false
+			qHead+=1
+			if inst then sync(inst) end
+		end
+	end)
+
+	local function refreshWorld()
+		queue={} qHead=1
+		local ok,all=pcall(function() return Workspace:GetDescendants() end)
+		if ok then
+			for i=1,#all do queue[i]=all[i] end
+		end
+	end
+
+	local function manageHook()
+		if anyWorldFlag() then
+			if not hookConn then
+				hookConn=Workspace.DescendantAdded:Connect(function(inst)
+					queue[#queue+1]=inst
+				end)
+				PERF.conns[#PERF.conns+1]=hookConn
 			end
+		elseif hookConn then
+			pcall(function() hookConn:Disconnect() end)
+			hookConn=nil
+		end
+	end
+
+	local function applyAll(announce)
+		applyLighting()
+		manageHook()
+		refreshWorld()
+	end
+
+	-- keep lighting / quality applied (the game can reset them between rounds)
+	task.spawn(function()
+		while PERF.alive do
+			task.wait(2.5)
+			pcall(function()
+				applyLighting()
+			end)
+		end
+	end)
+
+	------------------------------------------------------------------
+	-- FPS counter
+	------------------------------------------------------------------
+	local fpsConn
+	local function setFpsCounter(show)
+		if fpsConn then pcall(function() fpsConn:Disconnect() end) fpsConn=nil end
+		if PERF.fpsGui then pcall(function() PERF.fpsGui:Destroy() end) PERF.fpsGui=nil end
+		if not show then return end
+		local parent
+		pcall(function() if gethui then parent=gethui() end end)
+		parent=parent or game:GetService("CoreGui")
+		local sg=Instance.new("ScreenGui")
+		sg.Name="LegitsakenFPS"
+		sg.ResetOnSpawn=false
+		sg.IgnoreGuiInset=true
+		pcall(function() sg.DisplayOrder=200 end)
+		local lbl=Instance.new("TextLabel")
+		lbl.Size=UDim2.fromOffset(84,22)
+		lbl.Position=UDim2.new(0.5,-42,0,4)
+		lbl.BackgroundColor3=Color3.new(0,0,0)
+		lbl.BackgroundTransparency=0.45
+		lbl.BorderSizePixel=0
+		lbl.Font=Enum.Font.Code
+		lbl.TextSize=14
+		lbl.TextColor3=Color3.fromRGB(100,255,100)
+		lbl.Text="FPS: --"
+		lbl.Parent=sg
+		sg.Parent=parent
+		PERF.fpsGui=sg
+		local frames,last=0,os.clock()
+		fpsConn=RunService.RenderStepped:Connect(function()
+			frames+=1
+			local now=os.clock()
+			if now-last>=0.5 then
+				lbl.Text="FPS: "..math.floor(frames/(now-last)+0.5)
+				frames=0
+				last=now
+			end
+		end)
+		PERF.conns[#PERF.conns+1]=fpsConn
+	end
+
+	------------------------------------------------------------------
+	-- UI
+	------------------------------------------------------------------
+	local BOOST_KEYS={"PerfDisableShadows","PerfDisablePostFX","PerfSimplifyParts","PerfNoParticles","PerfNoTextures","PerfNoAtmosphere","PerfFlatWater"}
+
+	aPerf:AddSection("Performance Settings")
+	aPerf:AddButton{
+		Name="Max FPS Boost",
+		Description="Turns the main boosts on at once",
+		Callback=function()
+			for _,k in ipairs(BOOST_KEYS) do C[k]=true end
+			applyAll(true)
+			notify("Max FPS boost on. Toggles below may not show it")
 		end
 	}
-
-	aPerf:AddToggle{
-		Name="Low Resolution Mode",
-		Description="Force lowest quality + lighter lighting (pixelated, smoother FPS)",
-		Default=C.PerfLowResMode,
-		Callback=function(v)
-			applyLowResMode(v)
+	aPerf:AddButton{
+		Name="Restore Everything",
+		Description="Puts all graphics back to normal",
+		Callback=function()
+			for _,k in ipairs(BOOST_KEYS) do C[k]=false end
+			C.PerfCompatLighting=false
+			applyAll(false)
+			notify("Graphics restored")
 		end
 	}
-
-	aPerf:AddSection("Extra FPS options")
 	aPerf:AddToggle{
 		Name="Disable Shadows",
-		Description="Turns off global shadows for better FPS",
+		Description="Turns off global shadows",
 		Default=C.PerfDisableShadows,
-		Callback=function(v)
-			applyShadows(v)
-		end
+		Callback=function(v) C.PerfDisableShadows=v applyLighting() end
 	}
-
 	aPerf:AddToggle{
 		Name="Disable Post-Processing",
-		Description="Disables bloom/blur/color correction effects",
+		Description="Removes bloom, blur, color effects",
 		Default=C.PerfDisablePostFX,
+		Callback=function(v) C.PerfDisablePostFX=v applyLighting() end
+	}
+	aPerf:AddToggle{
+		Name="Reduce Sky / Atmosphere",
+		Description="Removes fog haze and clouds",
+		Default=C.PerfNoAtmosphere,
+		Callback=function(v) C.PerfNoAtmosphere=v applyLighting() end
+	}
+	aPerf:AddToggle{
+		Name="Flatten Water",
+		Description="Stops waves and reflections",
+		Default=C.PerfFlatWater,
+		Callback=function(v) C.PerfFlatWater=v applyLighting() end
+	}
+	aPerf:AddToggle{
+		Name="Compatibility Lighting",
+		Description="Cheapest lighting (looks flat)",
+		Default=C.PerfCompatLighting,
 		Callback=function(v)
-			applyPostFX(v)
+			C.PerfCompatLighting=v
+			if v and not(sethiddenproperty and gethiddenproperty) then
+				notify("Your executor does not support this")
+			end
+			applyLighting()
 		end
 	}
-
+	aPerf:AddToggle{
+		Name="Simplify Parts",
+		Description="No part shadows, smooth materials",
+		Default=C.PerfSimplifyParts,
+		Callback=function(v)
+			C.PerfSimplifyParts=v
+			manageHook()
+			refreshWorld()
+		end
+	}
+	aPerf:AddToggle{
+		Name="Remove Particles / Effects",
+		Description="Turns off particles, trails, beams",
+		Default=C.PerfNoParticles,
+		Callback=function(v)
+			C.PerfNoParticles=v
+			manageHook()
+			refreshWorld()
+		end
+	}
+	aPerf:AddToggle{
+		Name="Remove Decals / Textures",
+		Description="Hides map decals (not characters)",
+		Default=C.PerfNoTextures,
+		Callback=function(v)
+			C.PerfNoTextures=v
+			manageHook()
+			refreshWorld()
+		end
+	}
+	aPerf:AddToggle{
+		Name="Show FPS Counter",
+		Description="Small FPS number on screen",
+		Default=C.PerfShowFps,
+		Callback=function(v)
+			C.PerfShowFps=v
+			setFpsCounter(v)
+		end
+	}
 	aPerf:AddToggle{
 		Name="Enable FPS Cap",
-		Description="Uses executor setfpscap if available",
+		Description="Needs executor setfpscap",
 		Default=C.PerfFpsCapEnabled,
 		Callback=function(v)
-			C.PerfFpsCapEnabled = v
-			applyFpsCap()
+			C.PerfFpsCapEnabled=v
+			if not applyFpsCap() then notify("Your executor has no setfpscap") end
 		end
 	}
-
 	aPerf:AddSlider{
 		Name="FPS Cap Value",
-		Description="Target FPS when FPS Cap is enabled",
+		Description="Target FPS when cap is on",
 		Min=15,
 		Max=240,
 		Default=tonumber(C.PerfFpsCap) or 60,
 		Callback=function(v)
-			C.PerfFpsCap = math.clamp(math.floor(tonumber(v) or 60), 15, 240)
-			if C.PerfFpsCapEnabled then
-				applyFpsCap()
-			end
+			C.PerfFpsCap=math.clamp(math.floor(tonumber(v) or 60),15,240)
+			if on("PerfFpsCapEnabled") then applyFpsCap() end
 		end
 	}
 
 	-- Apply saved settings on load
 	task.defer(function()
-		if C.PerfLowResMode then
-			applyLowResMode(true)
-		elseif C.PerfQualityEnabled then
-			applyQualityLevel(C.PerfQualityLevel or 3)
-		end
-		if C.PerfDisableShadows then applyShadows(true) end
-		if C.PerfDisablePostFX then applyPostFX(true) end
-		if C.PerfFpsCapEnabled then applyFpsCap() end
+		applyAll(false)
+		if on("PerfFpsCapEnabled") then applyFpsCap() end
+		if on("PerfShowFps") then setFpsCounter(true) end
 	end)
 end
 
@@ -18435,661 +19500,6 @@ end
 }
 
 task.wait()
-local aJ=ay:AddTab('Animations','Animation')
-
-do
-aJ:AddSection"Animations"
-
-local aK={
-EmoteMusicId=nil,
-EmoteMusicLooped=false,
-EmoteTrack=nil,
-EmoteMusicObj=nil,
-
-LoadedAnims={},
-ActiveTrack=nil,
-Animator=nil,
-AnimUpdateConn=nil,
-LastKey=nil,
-PlayingSounds={},
-
-AttackTrack=nil,
-
-MobileAttackCreated=false,
-MobileAttackGui=nil,
-MobileAttackBtn=nil,
-MobileAttackClose=nil
-}
-
-local aL=u.Killers
-local aM=u.Skins.Killers
-
-local function loadAnimations()
-local aN={}
-local aO={}local
-
-aP=pcall(function()
-for aP,aQ in pairs(u.Emotes:GetChildren())do
-aN[aP]=aQ
-end
-for aP,aQ in pairs(aN)do
-local aR=require(aQ)
-aO[aP]=aR.DisplayName or"Unknown"
-end
-end)
-
-if not aP then
-return{},{}
-end
-
-return aN,aO
-end
-
-local aN,aO=loadAnimations()
-
-aJ:AddDropdown{
-Name='Animations',
-Description='Choose the animation',
-Options=aO,
-Default='Select...',
-Callback=function(aP)
-for aQ,aR in pairs(aN)do
-local aS=require(aR)
-if aS.DisplayName==aP then
-C.Animid=type(aS.AssetID)=="table"and aS.AssetID[1]or aS.AssetID
-aK.EmoteModule=aS
-aK.EmoteMusicId=type(aS.SFX)=="table"and aS.SFX[1]or aS.SFX
-
-aK.EmoteMusicLooped=false
-pcall(function()
-aK.EmoteMusicLooped=aS.SFXProperties.Looped
-end)
-break
-end
-end
-end
-}
-
-
-
-
-o.EmotePropKeep={
-Humanoid=true,Animator=true,Motor6D=true,Weld=true,WeldConstraint=true,
-Bone=true,Script=true,LocalScript=true,ModuleScript=true,Tool=true,
-Accessory=true,ForceField=true,BodyColors=true,Shirt=true,Pants=true,
-CharacterMesh=true,HumanoidDescription=true,Attachment=true,
-SpecialMesh=true,Decal=true,SurfaceAppearance=true,MeshPart=true,
-}
-
-o.EmoteSkinPartNames={
-Head=true,Torso=true,UpperTorso=true,LowerTorso=true,
-LeftArm=true,RightArm=true,LeftLeg=true,RightLeg=true,
-LeftUpperArm=true,LeftLowerArm=true,LeftHand=true,
-RightUpperArm=true,RightLowerArm=true,RightHand=true,
-LeftUpperLeg=true,LeftLowerLeg=true,LeftFoot=true,
-RightUpperLeg=true,RightLowerLeg=true,RightFoot=true,
-HumanoidRootPart=true,Handle=true,
-}
-
-
-function o.canRemoveEmoteProp(aP)
-if o.EmotePropKeep[aP.ClassName]then return false end
-if aP:IsA"BasePart"or aP:IsA"Player"then return false end
-if aP:FindFirstAncestorWhichIsA"BasePart"then return false end
-if aP:FindFirstAncestorOfClass"Accessory"then return false end
-
-local aQ=r.Character
-if aQ and(aP==aQ or aP:IsAncestorOf(aQ))then return false end
-for aR,aS in ipairs(aP:GetDescendants())do
-if aS:IsA"Humanoid"or aS:IsA"Player"then return false end
-end
-
-
-if aP.Name=="PlayerEmoteVFX"or aP:FindFirstChild"AuraAttachedToHRP"then
-return true
-end
-
-local aR=0
-for aS,aT in ipairs(aP:GetDescendants())do
-if aT:IsA"Humanoid"or aT:IsA"Player"then return false end
-if aT:IsA"BasePart"then
-aR+=1
-
-if o.EmoteSkinPartNames[aT.Name]then return false end
-if aT.Name=="Handle"then return false end
-end
-if aQ and aT==aQ then return false end
-end
-
-if aR>=6 then return false end
-return true
-end
-
-
-
-local function cleanupEmoteProps()
-if not aK.EmotePropsActive then return end
-aK.EmotePropsActive=false
-
-local aP=aK.EmoteModule
-if aP then
-if type(aP.DestroyedServer)=="function"then
-task.spawn(function()pcall(aP.DestroyedServer,r)end)
-elseif type(aP.Destroyed)=="function"then
-task.spawn(function()pcall(aP.Destroyed,r)end)
-end
-end
-
-local aQ=aK.EmoteBaseline
-local aR=aK.EmoteBaselineCharacter
-aK.EmoteBaseline=nil
-aK.EmoteBaselineCharacter=nil
-if not aQ then return end
-
-task.delay(0.3,function()
-local aS=r.Character
-if not aS or aR~=aS then return end
-for aT,aU in ipairs(aS:GetDescendants())do
-if not aQ[aU]and aU.Parent and o.canRemoveEmoteProp(aU)then
-pcall(function()aU:Destroy()end)
-end
-end
-end)
-end
-
-local function startEmoteProps()
-local aP=aK.EmoteModule
-if not aP then return end
-aK.EmotePropsActive=true
-
-local aQ=r.Character
-if aQ then
-local aR=setmetatable({},{__mode="k"})
-for aS,aT in ipairs(aQ:GetDescendants())do
-aR[aT]=true
-end
-aK.EmoteBaseline=aR
-aK.EmoteBaselineCharacter=aQ
-end
-
-if type(aP.CreatedServer)=="function"then
-task.spawn(function()pcall(aP.CreatedServer,r)end)
-elseif type(aP.Created)=="function"then
-local aR=task.spawn(function()pcall(aP.Created,r)end)
-
-task.delay(2,function()
-if type(aR)=="thread"and coroutine.status(aR)=="suspended"then
-pcall(task.cancel,aR)
-end
-end)
-end
-end
-
-local function stopEmoteProps()
-cleanupEmoteProps()
-end
-
-local function playEmoteAnimation()
-aK.EmoteMusicObj=Instance.new"Sound"
-if aK.EmoteMusicId then
-aK.EmoteMusicObj.SoundId=aK.EmoteMusicId
-aK.EmoteMusicObj.Parent=workspace:FindFirstChild"Sounds"or workspace
-aK.EmoteMusicObj.Looped=aK.EmoteMusicLooped
-end
-
-local aP=r.Character or r.CharacterAdded:Wait()
-local aQ=aP:WaitForChild"Humanoid"
-local aR=aQ:WaitForChild"Animator"
-
-local aS=Instance.new"Animation"
-aS.AnimationId=C.Animid
-
-if aK.EmoteTrack then
-aK.EmoteTrack:Stop()
-aK.EmoteTrack:Destroy()
-end
-
-if aK.EmoteMusicId then
-aK.EmoteMusicObj:Play()
-end
-
-local aT=aR:LoadAnimation(aS)
-aK.EmoteTrack=aT
-aT:Play()
-startEmoteProps()
-
-if aK.EmoteStopConnection then aK.EmoteStopConnection:Disconnect()end
-aK.EmoteStopConnection=aT.Stopped:Connect(function()
-cleanupEmoteProps()
-end)
-end
-
-local function stopEmoteAnimation()
-if aK.EmoteStopConnection then
-aK.EmoteStopConnection:Disconnect()
-aK.EmoteStopConnection=nil
-end
-stopEmoteProps()
-if aK.EmoteTrack then
-if aK.EmoteMusicObj then
-aK.EmoteMusicObj:Stop()
-aK.EmoteMusicObj:Destroy()
-aK.EmoteMusicObj=nil
-end
-aK.EmoteTrack:Stop()
-aK.EmoteTrack:Destroy()
-aK.EmoteTrack=nil
-end
-end
-
-local aP=aJ:AddToggle{
-Name='Play/Stop animation',
-Description='Plays the selected emote with its props',
-Callback=function(aP)
-if aP then
-playEmoteAnimation()
-else
-stopEmoteAnimation()
-end
-end
-}
-
-aJ:AddKeybind{
-Name="Play/Stop animation",
-Callback=function()
-aP:Toggle()
-end
-}
-
-
-
-aJ:AddToggle{
-Name="Mobile animation button",
-Description="On-screen play button",
-Callback=function(aQ)
-if aQ then
-createMobileButton{
-name="ToggleAnimButton",
-text=aK.EmoteTrack and"Stop Anim"or"Play Anim",
-size=UDim2.new(0,100,0,45),
-position=UDim2.new(0.6,0,0.4,0),
-backgroundColor3=aK.EmoteTrack and Color3.fromRGB(170,0,0)or Color3.fromRGB(0,170,0),
-
-onClick=function(aR)
-if aK.EmoteTrack then
-stopEmoteAnimation()
-aR.Text="Play Anim"
-aR.BackgroundColor3=Color3.fromRGB(0,170,0)
-if aP and aP.Set then aP:Set(false)end
-else
-playEmoteAnimation()
-aR.Text="Stop Anim"
-aR.BackgroundColor3=Color3.fromRGB(170,0,0)
-if aP and aP.Set then aP:Set(true)end
-end
-end,
-}
-else
-removeMobileButton"ToggleAnimButton"
-end
-end
-}
-
-local aQ
-
-function JorkinIn(aR)
-if aR then
-local aS=Instance.new"Animation"aS.AnimationId="rbxassetid://72042024"
-aQ=r.Character.Humanoid.Animator:LoadAnimation(aS)
-aQ.Looped=true
-aQ:Play()
-elseif aQ then
-aQ:Stop()
-end
-end
-
-aJ:AddToggle{
-Name='Jerking',
-Callback=JorkinIn
-}
-
-aJ:AddSection"Killers Anim"
-
-local aR
-
-local function getKillerList()
-local aS={}
-pcall(function()
-for aT,aU in ipairs(aL:GetChildren())do
-if aU:FindFirstChild"Config"then
-table.insert(aS,aU.Name)
-end
-end
-end)
-return aS
-end
-
-local function getActiveKillerConfig()
-if not C.SelectedKiller then return nil end
-
-local aS=aL:FindFirstChild(C.SelectedKiller)
-
-local aT=C.SelectedSkin
-if aT and aT~="Default"and aM then
-local aU=aM:FindFirstChild(C.SelectedKiller)
-if aU and aU:FindFirstChild(aT)then
-aS=aU[aT]
-end
-end
-
-if not aS or not aS:FindFirstChild"Config"then return nil end
-
-local aU,aV=pcall(require,aS.Config)
-return aU and type(aV)=="table"and aV or nil
-end
-
-local function loadAnim(aS,aT)
-if not aS or not aT then return nil end
-local aU=Instance.new"Animation"
-aU.AnimationId=aT
-local aV=aS:LoadAnimation(aU)
-pcall(function()aV.Priority=Enum.AnimationPriority.Movement end)
-aV.Looped=true
-return aV
-end
-
-local function chooseAnimKey(aS,aT)
-local aU=aS.Parent
-local aV=aU:FindFirstChild"HumanoidRootPart"
-local aW=aV and aV.Velocity.Magnitude or 0
-
-local aX=aS.PlatformStand
-if aU:FindFirstChild"Stunned"then
-aX=aX or aU.Stunned.Value
-end
-if aX and aT.Animations and aT.Animations.Stunned then
-return"Stunned"
-end
-
-local aY=aS.Health/aS.MaxHealth<=0.5
-local aZ=1.5
-local a_=aT.SprintSpeed or(aS.WalkSpeed*1.8)
-
-if aW<aZ then
-return aY and"InjuredIdle"or"Idle"
-end
-if aW>=a_*0.75 then
-return aY and"InjuredRun"or"Run"
-end
-
-return aY and"InjuredWalk"or"Walk"
-end
-
-local function unloadKillerAnimations()
-if aK.ActiveTrack then pcall(function()aK.ActiveTrack:Stop()end)end
-for aS,aT in pairs(aK.LoadedAnims)do
-pcall(function()aT:Stop()end)
-end
-aK.LoadedAnims={}
-aK.LastKey=nil
-
-if aK.AnimUpdateConn then
-aK.AnimUpdateConn:Disconnect()
-aK.AnimUpdateConn=nil
-end
-end
-
-local function prepareAnimations(aS,aT)
-unloadKillerAnimations()
-
-aK.Animator=aT:FindFirstChild"Animator"or Instance.new("Animator",aT)
-if not aS.Animations then return end
-
-for aU,aV in pairs(aS.Animations)do
-if typeof(aV)=="string"then
-aK.LoadedAnims[aU]=loadAnim(aK.Animator,aV)
-elseif aU=="Stunned"and typeof(aV)=="table"and aV.Loop then
-aK.LoadedAnims.StunnedLoop=loadAnim(aK.Animator,aV.Loop)
-end
-end
-end
-
-local function playKillerAnim(aS)
-if aS==aK.LastKey then return end
-if aK.ActiveTrack then pcall(function()aK.ActiveTrack:Stop()end)end
-
-if aS=="Stunned"then
-if aK.LoadedAnims.StunnedLoop then
-aK.ActiveTrack=aK.LoadedAnims.StunnedLoop
-aK.ActiveTrack:Play()
-aK.LastKey=aS
-end
-return
-end
-
-if aK.LoadedAnims[aS]then
-aK.ActiveTrack=aK.LoadedAnims[aS]
-aK.ActiveTrack:Play()
-aK.LastKey=aS
-end
-end
-
-local function applyKillerAnimations()
-unloadKillerAnimations()
-
-if not C.UseKillerAnimations then return end
-local aS=getActiveKillerConfig()
-if not aS then return end
-
-local aT=r.Character or r.CharacterAdded:Wait()
-local aU=aT:WaitForChild"Humanoid"
-
-prepareAnimations(aS,aU)
-
-aK.AnimUpdateConn=f.RenderStepped:Connect(function()
-
-if not C.UseKillerAnimations or aU.Health<=0 then return end
-playKillerAnim(chooseAnimKey(aU,aS))
-end)
-end
-
-local function stopKillerSounds()
-for aS,aT in ipairs(aK.PlayingSounds)do
-pcall(function()aT:Stop();aT:Destroy()end)
-end
-aK.PlayingSounds={}
-end
-
-local function applyKillerSounds()
-stopKillerSounds()
-if not C.UseKillerSounds then return end
-
-local aS=getActiveKillerConfig()
-if not aS or not aS.Sounds then return end
-
-for aT,aU in pairs(aS.Sounds)do
-if typeof(aU)=="string"then
-local aV=Instance.new"Sound"
-aV.Parent=r:WaitForChild"PlayerGui"
-aV.SoundId=aU
-aV.Volume=1
-aV:Play()
-table.insert(aK.PlayingSounds,aV)
-end
-end
-end
-
-local function playAttackAnimation()
-if not C.SelectedKiller or not C.UseKillerAnimations then return end
-
-local aS=getActiveKillerConfig()
-if not aS or not aS.Animations then return end
-
-local aT=aS.Animations.Attack or aS.Animations.Slash or aS.Animations.Stab
-if not aT then return end
-
-local aU=r.Character
-if not aU then return end
-
-local aV=aU:FindFirstChild"Humanoid"
-if not aV then return end
-
-local aW=aV:FindFirstChild"Animator"or Instance.new("Animator",aV)
-
-if aK.AttackTrack then
-aK.AttackTrack:Stop()
-aK.AttackTrack=nil
-end
-
-local aX=Instance.new"Animation"
-aX.AnimationId=type(aT)=="table"and aT[1]or aT
-
-aK.AttackTrack=aW:LoadAnimation(aX)
-if aK.AttackTrack then
-aK.AttackTrack.Priority=Enum.AnimationPriority.Action
-aK.AttackTrack:Play()
-
-local aY=aK.AttackTrack.Length
-task.spawn(function()
-task.wait(aY>0 and aY or 1)
-if aK.AttackTrack then
-aK.AttackTrack:Stop()
-aK.AttackTrack=nil
-end
-end)
-end
-end
-
-local function createMobileAttackButton()
-if aK.MobileAttackCreated then return end
-
-local aS=createMobileButton{
-name="MobileAttack",
-text="ATTACK",
-position=UDim2.new(0.2,0,0.5,0),
-backgroundColor3=Color3.fromRGB(200,0,0),
-borderColor3=Color3.fromRGB(255,255,255),
-mobileOnly=true,
-onClick=function()
-playAttackAnimation()
-end,
-onClose=function()
-aK.MobileAttackCreated=false
-aK.MobileAttackBtn=nil
-aK.MobileAttackClose=nil
-C.MobileAttackButtonEnabled=false
-end
-}
-
-if aS then
-aK.MobileAttackGui=aS.gui
-aK.MobileAttackBtn=aS.button
-aK.MobileAttackClose=aS.closeButton
-aK.MobileAttackCreated=true
-end
-end
-
-aJ:AddButton{
-Name="Load Killer Animations",
-DestroyOnClick=true,
-Callback=function()
-
-aJ:AddDropdown{
-Name="Select Killer",
-Options=getKillerList(),
-Callback=function(aS)
-C.SelectedKiller=aS
-C.SelectedSkin="Default"
-
-local aT={"Default"}
-if aM then
-local aU=aM:FindFirstChild(aS)
-if aU then
-for aV,aW in ipairs(aU:GetChildren())do
-if aW:FindFirstChild"Config"then
-local aX,aY=pcall(require,aW.Config)
-if aX and type(aY)=="table"and aY.Animations then
-table.insert(aT,aW.Name)
-end
-end
-end
-end
-end
-
-if aR then
-aR:UpdateOptions(aT)
-aR:Set"Default"
-end
-
-if C.UseKillerAnimations then applyKillerAnimations()end
-if C.UseKillerSounds then applyKillerSounds()end
-end
-}
-
-aR=aJ:AddDropdown{
-Name="Select Skin",
-Options={"Default"},
-Default="Default",
-Callback=function(aS)
-C.SelectedSkin=aS
-if C.UseKillerAnimations then applyKillerAnimations()end
-if C.UseKillerSounds then applyKillerSounds()end
-end
-}
-
-aJ:AddToggle{
-Name="Replace Animations",
-Callback=function(aS)
-C.UseKillerAnimations=aS
-if aS then
-applyKillerAnimations()
-else
-unloadKillerAnimations()
-end
-end
-}
-
-aJ:AddToggle{
-Name="Replace Sounds",
-Callback=function(aS)
-C.UseKillerSounds=aS
-if aS then
-applyKillerSounds()
-else
-stopKillerSounds()
-end
-end
-}
-
-aJ:AddKeybind{
-Name="Hit animation",
-Default=Enum.KeyCode.Q,
-Callback=function()
-playAttackAnimation()
-end
-}
-
-aJ:AddToggle{
-Name="Mobile attack button",
-Callback=function(aS)
-C.MobileAttackButtonEnabled=aS
-if aS then
-if k.TouchEnabled then
-createMobileAttackButton()
-else
-C.MobileAttackButtonEnabled=false
-end
-else
-removeMobileButton"MobileAttack"
-aK.MobileAttackCreated=false
-end
-end
-}
-
-end
-}
-end
-
 task.wait()
 local aK=ay:AddTab('Music','Music')
 
@@ -19208,8 +19618,22 @@ if not aU then aU=aT:match"shorts/([%w-_]+)"end
 return aU
 end
 
+local function IsTikTokUrl(aT)
+if type(aT)~="string"then return false end
+local aU=aT:lower():match"^https?://([^/%?#]+)"
+if not aU then return false end
+aU=aU:gsub(":.*$","")
+return aU=="tiktok.com"or aU:sub(-10)==".tiktok.com"
+end
+
+local function ExtractTikTokID(aT)
+if not IsTikTokUrl(aT)then return nil end
+return aT:match"/video/(%d+)"or aT:match"/photo/(%d+)"
+end
+
 local function FindExistingUserTrack(aT,aU,aV)
 local aW=ExtractYouTubeID(aU)
+local aTikTokID=ExtractTikTokID(aU)
 for aX,aY in pairs(aR[aT])do
 if aU~=""and aY.Url==aU then
 return aX,aY
@@ -19220,6 +19644,12 @@ end
 if aW and aY.Url then
 local aZ=ExtractYouTubeID(aY.Url)
 if aZ and aZ==aW then
+return aX,aY
+end
+end
+if aTikTokID and aY.Url then
+local aZ=ExtractTikTokID(aY.Url)
+if aZ and aZ==aTikTokID then
 return aX,aY
 end
 end
@@ -19252,6 +19682,11 @@ local aV=aT:match"track/([%w]+)"or"Track"
 return"Spotify: "..aV:sub(1,10)
 end
 
+if IsTikTokUrl(aT)then
+local aV=ExtractTikTokID(aT)
+return"TikTok: "..(aV or SimpleHash(aT):sub(1,10))
+end
+
 if aT:find"http"then
 local aV=ExtractYouTubeID(aT)
 if aV then
@@ -19273,6 +19708,7 @@ local aX=n or http_request or(syn and syn.request)
 local aY=aU and(aU:find"youtube%.com"or aU:find"youtu%.be")
 local aZ=aU and aU:find"soundcloud%.com"
 local a_=aU and aU:find"spotify%.com"
+local aTikTok=aU and IsTikTokUrl(aU)
 
 local a0
 local a1
@@ -19288,6 +19724,9 @@ elseif aZ then
 aT="sc_audio_"..SimpleHash(aU)..".mp3"
 elseif a_ then
 aT="sp_audio_"..SimpleHash(aU)..".mp3"
+elseif aTikTok then
+local aID=ExtractTikTokID(aU)
+aT="tt_audio_"..(aID or SimpleHash(aU))..".mp3"
 elseif(not aT or aT=="")and(aU and aU:find"http")then
 aT="custom_audio_"..SimpleHash(aU)..".mp3"
 end
@@ -19306,8 +19745,8 @@ end
 if not isfile(aT)then
 aS[aT]=true
 
-if aY or aZ or a_ then
-Notif("Downloading Track","Downloading track, please wait...","Notification",3)
+if aY or aZ or a_ or aTikTok then
+Notif("Downloading Track",aTikTok and"Preparing TikTok audio..."or"Downloading track, please wait...","Notification",3)
 
 local a2="https://p.savenow.to/api/v2/download?format=mp3&url="..UrlEncode(aU)
 local a3={referer=
@@ -19349,7 +19788,7 @@ local bg=g:JSONDecode(bf.Body)
 if bg.title and bg.title~=""then a1=bg.title end
 
 if bg.error or bg.text=="Error"or bg.text=="Failed"then
-Notif("Error","Audio conversion error on server.","Error")
+Notif("Error",aTikTok and"TikTok audio conversion failed or is unsupported by the current service."or"Audio conversion error on server.","Error")
 break
 end
 
@@ -19390,7 +19829,7 @@ writefile(aT,bf.Body)
 end
 end
 else
-Notif("Error","API response error.","Error")
+Notif("Download Error",aTikTok and"Downloader service did not return a TikTok conversion job; TikTok may not be supported."or"API response error.","Error")
 end
 else
 Notif("Error","Failed to connect to Downloader API.","Error")
@@ -19686,7 +20125,12 @@ Callback=function(aZ)
 aZ=aZ:match"^%s*(.-)%s*$"or""
 if aZ==""then return end
 
-if(aZ:find"youtube%.com"or aZ:find"youtu%.be"or aZ:find"soundcloud%.com"or aZ:find"spotify%.com")and not aZ:find"^https?://"then
+if aZ:lower():find"tiktok%.com/music/"then
+Notif("Unsupported TikTok Link","Paste a TikTok video/share link, not a sound-page link.","Warn")
+return
+end
+
+if(aZ:find"youtube%.com"or aZ:find"youtu%.be"or aZ:find"soundcloud%.com"or aZ:find"spotify%.com"or aZ:lower():find"tiktok%.com")and not aZ:find"^https?://"then
 aZ="https://"..aZ
 end
 
@@ -19753,17 +20197,6 @@ end
 end
 end
 
-task.wait()
-local aL=ay:AddTab('Teleport','Teleport')
-do
-aL:AddButton{
-Name="Load Teleports",
-DestroyOnClick=true,
-Callback=function()
-loadRemote("https://raw.githubusercontent.com/zxcursedsocute/Fish-It/refs/heads/main/ijaWADO.txt",{aL,c,r,b,u})
-end
-}
-end
 task.wait()
 local aM=ay:AddTab('UI settings','Settings')
 do
