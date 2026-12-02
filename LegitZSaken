@@ -1,4 +1,4 @@
--- LegitSaken Hub v2.5 (TikTok Music Link Support)
+-- LegitSaken Hub v2.8 (Optimization + Stability + Performance Tab Upgrade)
 if getgenv().LegitSakenCleanup then
     pcall(getgenv().LegitSakenCleanup)
 end
@@ -31,7 +31,63 @@ local b=a(game:GetService"Workspace")
 local c=a(game:GetService"Players")
 local d=a(game:GetService"ReplicatedStorage")
 local e=a(game:GetService"CoreGui")
-local f=a(game:GetService"RunService")
+local f=(function()
+	-- Tracks every RunService connection / render-step bind this hub makes so a re-execute can remove the old ones
+	local real=a(game:GetService"RunService")
+	local reg={conns={},binds={}}
+	getgenv().__LS_CONN_REG=reg
+	local okBuild,proxy=pcall(function()
+		local sigCache={}
+		local function prune()
+			local keep={}
+			for _,c in ipairs(reg.conns)do
+				if c.Connected then keep[#keep+1]=c end
+			end
+			reg.conns=keep
+		end
+		local function wrapSignal(sig)
+			return setmetatable({},{__index=function(_,k)
+				if k=="Connect" or k=="connect" or k=="Once" then
+					return function(_,fn)
+						local c=sig[k](sig,fn)
+						if #reg.conns>=300 then prune() end
+						reg.conns[#reg.conns+1]=c
+						return c
+					end
+				end
+				local v=sig[k]
+				if type(v)=="function" then return function(_,...) return v(sig,...) end end
+				return v
+			end})
+		end
+		return setmetatable({},{__index=function(_,k)
+			if k=="Heartbeat" or k=="RenderStepped" or k=="Stepped" then
+				local w=sigCache[k]
+				if not w then w=wrapSignal(real[k]) sigCache[k]=w end
+				return w
+			end
+			if k=="BindToRenderStep" then
+				return function(_,name,...)
+					reg.binds[#reg.binds+1]=name
+					return real:BindToRenderStep(name,...)
+				end
+			end
+			local v=real[k]
+			if type(v)=="function" then return function(_,...) return v(real,...) end end
+			return v
+		end})
+	end)
+	if okBuild and proxy then
+		local okTest=pcall(function()
+			local c=proxy.Heartbeat:Connect(function() end)
+			c:Disconnect()
+			reg.conns={}
+			assert(type(proxy.IsStudio)=="function")
+		end)
+		if okTest then return proxy end
+	end
+	return real
+end)()
 local g=a(game:GetService"HttpService")
 local h=a(game:GetService"PathfindingService")
 local i=a(game:GetService"VirtualInputManager")
@@ -330,12 +386,16 @@ if y.IsPlaying then fire()end
 end
 
 task.delay(0.5,function()
-for y,z in ipairs(b:GetDescendants())do
-pcall(wire,z)
-end
+-- hook new sounds first (cheap IsA filter), then wire existing ones in small slices so nothing freezes
 b.DescendantAdded:Connect(function(y)
-task.defer(function()pcall(wire,y)end)
+if y:IsA"Sound"then task.defer(pcall,wire,y)end
 end)
+local existing=b:GetDescendants()
+for idx=1,#existing do
+local z=existing[idx]
+if z:IsA"Sound"then pcall(wire,z)end
+if idx%300==0 then task.wait()end
+end
 end)
 end
 
@@ -670,7 +730,14 @@ PerfNoTextures=false,
 PerfNoAtmosphere=false,
 PerfFlatWater=false,
 PerfCompatLighting=false,
-PerfShowFps=false
+PerfShowFps=false,
+PerfHideAccessories=false,
+PerfHideNameTags=false,
+PerfNoTerrainDeco=false,
+PerfNoReverb=false,
+PerfAutoMode=false,
+PerfAutoTarget=30,
+PerfHubRate="Balanced (36 Hz)"
 }
 
 local D=getgenv().__LEGITSAKEN_UI_LIB
@@ -682,7 +749,7 @@ end
 local E=D.CreateWindow{
 Name="LegitSaken — Forsaken",
 Size=620,
-Version="version 2.5",
+Version="version 2.8",
 Theme="Cursed"
 }
 
@@ -697,12 +764,27 @@ end
 E:SetSavePath(F,H)
 getgenv().LegitSakenCleanup=function()
     pcall(function() if E and E.Destroy then E:Destroy() end end)
-    for k,v in pairs(J or {}) do
-        if v and v.remove then pcall(v.remove) end
+    -- Disconnect every loop this hub started, so re-executing does not stack old loops (FPS drops)
+    local reg=getgenv().__LS_CONN_REG
+    if reg then
+        for _,c in ipairs(reg.conns) do
+            pcall(function() c:Disconnect() end)
+        end
+        for _,name in ipairs(reg.binds) do
+            pcall(function() game:GetService("RunService"):UnbindFromRenderStep(name) end)
+        end
+        getgenv().__LS_CONN_REG=nil
     end
-    for k,conn in pairs(K or {}) do
-        if conn and conn.Disconnect then pcall(function() conn:Disconnect() end) end
-    end
+    -- loops guarded by a stored connection must be cleared so they can start again
+    pcall(function()
+        local fk=getgenv().ForsakenFK
+        if fk then
+            fk.ThreatCleanupConnection=nil
+            fk.GhostScan=nil
+            fk.GhostScanNext=nil
+            fk.AllowResetNext=nil
+        end
+    end)
 end
 
 local I={
@@ -1377,29 +1459,51 @@ local ac=ab:AddTab('Info','Text')
 
 do
 	-- Plain section lines only (no buttons = no click icons), each kept short to fit the window
-	ac:AddSection("LegitSaken Hub — v2.5")
-	ac:AddSection("Forsaken script hub, all in one place")
+	ac:AddSection("LegitSaken Hub — v2.8")
+	ac:AddSection("Forsaken script hub, all in one")
 
 	ac:AddSection("Changelog")
 
-	ac:AddSection("v2.5 — TikTok Music Links")
-	ac:AddSection("• Accept TikTok video and short share links")
-	ac:AddSection("• Extract and save supported TikTok audio as MP3")
-	ac:AddSection("• Recognize TikTok links for duplicate checks and track names")
+	ac:AddSection("v2.8 — Optimize + Perf tab")
+	ac:AddSection("• No freeze when executing")
+	ac:AddSection("• Re-execute cleans old loops")
+	ac:AddSection("• Lighter Backstab / QTE / preview")
+	ac:AddSection("• Fixed slowdown-scrub bug")
+	ac:AddSection("• Fixed Rejoin + grab wall check")
+	ac:AddSection("• New: Hide Player Accessories")
+	ac:AddSection("• New: Hide Name Tags / Bars")
+	ac:AddSection("• New: Remove Terrain Grass")
+	ac:AddSection("• New: Disable Sound Reverb")
+	ac:AddSection("• New: Hub Update Rate")
+	ac:AddSection("• New: Auto Performance Mode")
+	ac:AddSection("• FPS counter also shows ping")
+
+	ac:AddSection("v2.7 — Fixes")
+	ac:AddSection("• Removed broken music converter")
+	ac:AddSection("• Shorter ESP slider labels")
+
+	ac:AddSection("v2.6 — UI organization")
+	ac:AddSection("• Nova Silent Aim moved under Noli")
+	ac:AddSection("• Ping-Adaptive Block in Main")
+	ac:AddSection("• Ping-Adaptive Punch in Parry")
+
+	ac:AddSection("v2.5 — UI organization")
+	ac:AddSection("• Auto Trick moved under Veeronica")
+	ac:AddSection("• Avoid Killers in Veeronica list")
 
 	ac:AddSection("v2.4 — Dusekkar + UI")
-	ac:AddSection("• Better Plasma Beam silent aim (ping lead)")
-	ac:AddSection("• KILLER/SURVIVOR switch UI on hub toggle")
-	ac:AddSection("• Auto Block floating UI stays; hub hides it")
+	ac:AddSection("• Plasma Beam aim with ping lead")
+	ac:AddSection("• Role switch UI follows hub")
+	ac:AddSection("• Auto Block button hides with hub")
 
 	ac:AddSection("v2.3 — Improved Auto Block")
-	ac:AddSection("• Ping-adaptive block timing & window")
-	ac:AddSection("• Smarter punch aim vs dodging killers")
-	ac:AddSection("• Adaptive radius + delay compensation")
+	ac:AddSection("• Ping-adaptive block timing")
+	ac:AddSection("• Smarter punch aim vs dodges")
+	ac:AddSection("• Adaptive radius + delay fix")
 
 	ac:AddSection("v2.2 — Improved")
-	ac:AddSection("• Auto Raging Pace/404 smarter triggers")
-	ac:AddSection("• Sound + animation + proximity detection")
+	ac:AddSection("• Raging Pace/404 smarter triggers")
+	ac:AddSection("• Sound, animation, proximity checks")
 	ac:AddSection("• Facing check + prediction lead")
 
 	ac:AddSection("v2.1 — New Feature")
@@ -4431,7 +4535,12 @@ aj=Instance.new"Folder"
 aj.Name="ProjectileWindupPreview"
 aj.Parent=workspace
 am=an
+local windupAcc=0
 ai=f.Heartbeat:Connect(function(av)
+windupAcc=windupAcc+av
+if windupAcc<0.025 then return end -- ~40 Hz is plenty for a preview
+av=windupAcc
+windupAcc=0
 am=am+av
 if am>=an then am=0;scan()end
 for aw,ax in pairs(ak)do
@@ -6052,7 +6161,7 @@ end
 end
 
 ag:AddSlider{
-Name='Highlight Transparency',
+Name='Fill Transparency',
 Min=0,
 Max=1,
 Default=C.HFillTransparency or 0.8,
@@ -6064,7 +6173,7 @@ end
 }
 
 ag:AddSlider{
-Name='Highlight Outline Transparency',
+Name='Outline Transparency',
 Min=0,
 Max=1,
 Default=C.HOutlineTransparency or 0,
@@ -7662,7 +7771,7 @@ end
 
 local aX=ai:AddToggle{Name='Normal Mode Face Check',Default=C.NormalFaceCheck,Callback=function(aX)C.NormalFaceCheck=aX end}
 local aY=ai:AddSlider{Name='Global Auto Block Delay (ms)',Min=0,Max=200,Default=C.GlobalDelay or 0,Callback=function(aY)C.GlobalDelay=aY end}
-ai:AddToggle{
+local pingAdaptiveBlock=ai:AddToggle{
 	Name='Ping-Adaptive Block',
 	Description='Faster reaction + wider window based on your ping',
 	Default=C.BlockPingAdaptive~=false,
@@ -7720,7 +7829,7 @@ elseif a1 and a1.Parent then a1.Text="BLOCK"end
 end
 }
 
-ai:AddList{Name="Main Settings",Elems={aQ,aR,aS,aU,aV,aW,aX,aY,aZ,a_,a2}}
+ai:AddList{Name="Main Settings",Elems={aQ,aR,aS,aU,aV,aW,aX,aY,pingAdaptiveBlock,aZ,a_,a2}}
 
 local a3={}
 for a4,a5 in ipairs{
@@ -7891,7 +8000,7 @@ ManageCombatLoop()
 end
 }
 
-ai:AddToggle{
+local pingAdaptivePunch=ai:AddToggle{
 	Name='Ping-Adaptive Punch',
 	Description='Adjusts punch timing + tracks dodging killers',
 	Default=C.PunchPingAdaptive~=false,
@@ -7979,7 +8088,7 @@ Callback=function(bl)C.PunchDelay=bl end
 
 ai:AddList{
 Name="Auto Parry",
-Elems={be,bf,bg,bj,bk,bl}
+Elems={be,bf,pingAdaptivePunch,bg,bj,bk,bl}
 }
 
 local bm,bn,bo=false
@@ -9230,6 +9339,9 @@ SetControl(a8 and 6.5 or 0.65)
 end
 }
 
+-- Semi-Smart UI handles (filled in the block below, then placed in Veeronica list)
+local semiSmartToggle, semiSmartAvoid, semiSmartDist
+
 -- ===== Semi-Smart Auto Trick (Veeronica) =====
 -- Tricks automatically when the Sk8 highlight is ready, and (optionally) skips tricks when a killer is close/ahead.
 do
@@ -9369,7 +9481,8 @@ do
 		end
 	end
 
-	aj:AddToggle{
+	-- Capture UI elems so they go inside the Veeronica dropdown list (not floating under 007n7)
+	semiSmartToggle = aj:AddToggle{
 		Name="Semi-Smart Auto Trick",
 		Description="Auto trick, skips tricks near killers",
 		Callback=function(v)
@@ -9384,14 +9497,14 @@ do
 		end
 	}
 
-	aj:AddToggle{
+	semiSmartAvoid = aj:AddToggle{
 		Name="Semi-Smart: Avoid Killers",
 		Description="Skip tricks near killers",
 		Default=true,
 		Callback=function(v) ST.IgnoreKillers=v end
 	}
 
-	aj:AddSlider{
+	semiSmartDist = aj:AddSlider{
 		Name="Killer Check Distance",
 		Description="Studs to look ahead",
 		Min=5,
@@ -9779,6 +9892,9 @@ Name="Veeronica",
 Elems={
 a7,
 a8,
+semiSmartToggle,
+semiSmartAvoid,
+semiSmartDist,
 bb,
 bt,
 bh,
@@ -9975,9 +10091,17 @@ if not bc then return end
 local bd=bc:FindFirstChild"HumanoidRootPart"
 
 if bc~=a9 then
+-- only touch the target's parts when something changed (or twice a second), not every frame
+local nowT=os.clock()
+local wantCollide=not a3.KillerNoclip
+if a3._ncTarget~=bc or a3._ncState~=wantCollide or nowT-(a3._ncAt or 0)>0.5 then
+a3._ncTarget=bc
+a3._ncState=wantCollide
+a3._ncAt=nowT
 for be,bf in ipairs(bc:GetDescendants())do
-if bf:IsA"BasePart"or bf:IsA"MeshPart"then
-bf.CanCollide=not a3.KillerNoclip
+if bf:IsA"BasePart"then
+bf.CanCollide=wantCollide
+end
 end
 end
 end
@@ -12237,14 +12361,26 @@ i:SendMouseButtonEvent(ax,ay,0,false,game,1)
 end
 end
 
+local zoneUI,zoneLine,zoneList,zoneT=nil,nil,nil,0
 local function manualLoop()
 local at=getQTEUI()
 if not at or not at.Visible then return end
-local au=at:FindFirstChild("Line",true)
+-- cache the line + zone list (refreshed 4x/sec) instead of searching the whole UI every frame
+local nowT=os.clock()
+if zoneUI~=at or not zoneList or not zoneLine or not zoneLine.Parent or nowT-zoneT>0.25 then
+zoneUI=at
+zoneT=nowT
+zoneLine=at:FindFirstChild("Line",true)
+zoneList={}
+for _,zd in ipairs(at:GetDescendants())do
+if zd.Name:find"Zone"and zd:IsA"GuiObject"then zoneList[#zoneList+1]=zd end
+end
+end
+local au=zoneLine
 if not au then return end
 local av=au.Position.X.Scale
-for aw,ax in ipairs(at:GetDescendants())do
-if ax.Name:find"Zone"and ax:IsA"GuiObject"and ax.Visible then
+for aw,ax in ipairs(zoneList)do
+if ax.Parent and ax.Visible then
 local ay=ax.Position.X.Scale-ax.Size.X.Scale/2
 local az=ax.Position.X.Scale+ax.Size.X.Scale/2
 if av>=ay and av<=az then
@@ -13812,10 +13948,7 @@ end
 end
 }
 
-al:AddList{
-Name="Noli",
-Elems={aQ,aR,aS,aT,aU,aY}
-}
+-- Noli list is built after Smart Silent Aim Nova UI so all controls nest under one "Noli" section
 
 -- ===== Smart Silent Aim Nova (Noli) =====
 -- Answers the game's GetMousePosition / GetCameraCF requests with a predicted aim point while you play Noli.
@@ -14252,9 +14385,10 @@ do
 		Callback=function(v) aX=tonumber(v) or 10 end
 	}
 
+	-- One Noli section: rush/detonate + smart silent aim nova
 	al:AddList{
-		Name="Smart Silent Aim Nova",
-		Elems={nvMain,nvPredict,nvPing,nvWall,nvRange,nvSpeed,nvWind,nvDet}
+		Name="Noli",
+		Elems={aQ,aR,aS,aT,aU,aY,nvMain,nvPredict,nvPing,nvWall,nvRange,nvSpeed,nvWind,nvDet}
 	}
 end
 
@@ -15959,7 +16093,7 @@ if not aW or not C.NoAbilitySlowdown then return end
 for aX,aY in ipairs{aW:FindFirstChild"SpeedMultipliers",
 aW:FindFirstChild"SpeedCapMultipliers"}do
 for aZ,a_ in ipairs(aY and aY:GetChildren()or{})do
-if a_:IsA"NumberValue"and a_.Name~=SPEED_MULTIPLIER_NAME
+if a_:IsA"NumberValue"and a_.Name~="LegitsakenSpeedMultiplier"
 and a_.Value<1 then
 a_.Value=1
 end
@@ -17389,7 +17523,7 @@ Callback=setAllowReset,
 ao:AddButton{
 Name='Rejoin',
 Callback=function()
-game:GetService"TeleportService":TeleportToPlaceInstance(game.PlaceId,game.JobId,player)
+game:GetService"TeleportService":TeleportToPlaceInstance(game.PlaceId,game.JobId,game:GetService"Players".LocalPlayer)
 end
 }
 
@@ -17838,6 +17972,17 @@ local av=setmetatable({},{__mode="k"})
 local aw=-math.huge
 local function grabSkip(ax)
 return nil
+end
+
+local function grabRayParams(ax)
+local ay=RaycastParams.new()
+ay.FilterType=Enum.RaycastFilterType.Exclude
+ay.IgnoreWater=true
+local az={}
+if r.Character then az[#az+1]=r.Character end
+if type(ax)=="table"and typeof(ax.Rig)=="Instance"then az[#az+1]=ax.Rig end
+ay.FilterDescendantsInstances=az
+return ay
 end
 
 local function selected(ax)
@@ -18333,6 +18478,11 @@ do
 	end)
 
 	local function refreshWorld()
+		-- nothing to apply and nothing to restore: skip the full workspace scan
+		if not anyWorldFlag() and not next(savedPart) and not next(savedFx) and not next(savedTex) then
+			queue={} qHead=1
+			return
+		end
 		queue={} qHead=1
 		local ok,all=pcall(function() return Workspace:GetDescendants() end)
 		if ok then
@@ -18354,8 +18504,104 @@ do
 		end
 	end
 
+	------------------------------------------------------------------
+	-- Extra options: other players' accessories / name tags, terrain grass, sound reverb, hub update rate
+	------------------------------------------------------------------
+	local savedAcc=setmetatable({},{__mode="k"})
+	local savedHum=setmetatable({},{__mode="k"})
+	local ex={}
+	local PlayersSvc=game:GetService("Players")
+	local SoundSvc=game:GetService("SoundService")
+
+	local function applyExtras()
+		pcall(function()
+			local hideAcc=on("PerfHideAccessories")
+			local hideTags=on("PerfHideNameTags")
+			if hideAcc or hideTags or ex.charTouched then
+				local me=PlayersSvc.LocalPlayer
+				for _,pl in ipairs(PlayersSvc:GetPlayers()) do
+					local ch=pl~=me and pl.Character
+					if ch then
+						for _,c in ipairs(ch:GetChildren()) do
+							if c:IsA("Accessory") then
+								local h=c:FindFirstChild("Handle")
+								if h and h:IsA("BasePart") then
+									if hideAcc then
+										if savedAcc[h]==nil then savedAcc[h]=h.Transparency end
+										if h.Transparency<1 then h.Transparency=1 end
+									elseif savedAcc[h]~=nil then
+										h.Transparency=savedAcc[h]
+										savedAcc[h]=nil
+									end
+								end
+							end
+						end
+						local hum=ch:FindFirstChildOfClass("Humanoid")
+						if hum then
+							if hideTags then
+								if savedHum[hum]==nil then savedHum[hum]=hum.DisplayDistanceType end
+								if hum.DisplayDistanceType~=Enum.HumanoidDisplayDistanceType.None then
+									hum.DisplayDistanceType=Enum.HumanoidDisplayDistanceType.None
+								end
+							elseif savedHum[hum]~=nil then
+								hum.DisplayDistanceType=savedHum[hum]
+								savedHum[hum]=nil
+							end
+						end
+					end
+				end
+				ex.charTouched=hideAcc or hideTags
+			end
+
+			-- terrain grass / decoration
+			local terrain=Workspace:FindFirstChildOfClass("Terrain")
+			if terrain and sethiddenproperty and gethiddenproperty then
+				if on("PerfNoTerrainDeco") then
+					if ex.deco==nil then
+						local okD,cur=pcall(gethiddenproperty,terrain,"Decoration")
+						if okD then ex.deco=cur end
+					end
+					if ex.deco~=nil then pcall(sethiddenproperty,terrain,"Decoration",false) end
+				elseif ex.deco~=nil then
+					pcall(sethiddenproperty,terrain,"Decoration",ex.deco)
+					ex.deco=nil
+				end
+			end
+
+			-- sound reverb
+			if on("PerfNoReverb") then
+				if ex.reverb==nil then ex.reverb=SoundSvc.AmbientReverb end
+				if SoundSvc.AmbientReverb~=Enum.ReverbType.NoReverb then
+					SoundSvc.AmbientReverb=Enum.ReverbType.NoReverb
+				end
+			elseif ex.reverb~=nil then
+				SoundSvc.AmbientReverb=ex.reverb
+				ex.reverb=nil
+			end
+		end)
+	end
+
+	-- how often the hub's own ESP / tag / state loops refresh
+	local RATES={
+		["High (60 Hz)"]={tag=1/60,obj=1/60,state=1/60},
+		["Balanced (36 Hz)"]={tag=1/36,obj=1/30,state=1/45},
+		["Low (24 Hz)"]={tag=1/24,obj=1/20,state=1/30},
+		["Potato (15 Hz)"]={tag=1/15,obj=1/12,state=1/20},
+	}
+	local function applyHubRate()
+		local fk=getgenv().ForsakenFK
+		local pf=fk and fk.perf
+		local r=RATES[C.PerfHubRate] or RATES["Balanced (36 Hz)"]
+		if pf then
+			pf.tagUpdateInterval=r.tag
+			pf.objectTagInterval=r.obj
+			pf.stateUpdateInterval=r.state
+		end
+	end
+
 	local function applyAll(announce)
 		applyLighting()
+		applyExtras()
 		manageHook()
 		refreshWorld()
 	end
@@ -18366,6 +18612,7 @@ do
 			task.wait(2.5)
 			pcall(function()
 				applyLighting()
+				applyExtras()
 			end)
 		end
 	end)
@@ -18387,8 +18634,8 @@ do
 		sg.IgnoreGuiInset=true
 		pcall(function() sg.DisplayOrder=200 end)
 		local lbl=Instance.new("TextLabel")
-		lbl.Size=UDim2.fromOffset(84,22)
-		lbl.Position=UDim2.new(0.5,-42,0,4)
+		lbl.Size=UDim2.fromOffset(132,22)
+		lbl.Position=UDim2.new(0.5,-66,0,4)
 		lbl.BackgroundColor3=Color3.new(0,0,0)
 		lbl.BackgroundTransparency=0.45
 		lbl.BorderSizePixel=0
@@ -18404,7 +18651,8 @@ do
 			frames+=1
 			local now=os.clock()
 			if now-last>=0.5 then
-				lbl.Text="FPS: "..math.floor(frames/(now-last)+0.5)
+				local okP,ping=pcall(function() return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() end)
+				lbl.Text="FPS: "..math.floor(frames/(now-last)+0.5)..((okP and type(ping)=="number") and ("  "..math.floor(ping).."ms") or "")
 				frames=0
 				last=now
 			end
@@ -18415,7 +18663,56 @@ do
 	------------------------------------------------------------------
 	-- UI
 	------------------------------------------------------------------
-	local BOOST_KEYS={"PerfDisableShadows","PerfDisablePostFX","PerfSimplifyParts","PerfNoParticles","PerfNoTextures","PerfNoAtmosphere","PerfFlatWater"}
+	local BOOST_KEYS={"PerfDisableShadows","PerfDisablePostFX","PerfSimplifyParts","PerfNoParticles","PerfNoTextures","PerfNoAtmosphere","PerfFlatWater","PerfHideAccessories","PerfHideNameTags","PerfNoTerrainDeco","PerfNoReverb"}
+
+	-- Auto Performance Mode: turns the boosts on when FPS stays low, restores them when FPS is healthy again
+	local auto={low=0,high=0,boosted=false,prev=nil,frames=0,last=os.clock(),conn=nil}
+	local function setAuto(enabled)
+		if auto.conn then pcall(function() auto.conn:Disconnect() end) auto.conn=nil end
+		if not enabled then
+			if auto.boosted and auto.prev then
+				for k,v in pairs(auto.prev) do C[k]=v end
+				auto.boosted=false
+				auto.prev=nil
+				applyAll(false)
+			end
+			return
+		end
+		auto.frames=0
+		auto.last=os.clock()
+		auto.low=0
+		auto.high=0
+		auto.conn=RunService.Heartbeat:Connect(function()
+			auto.frames+=1
+			local now=os.clock()
+			if now-auto.last<1 then return end
+			local fps=auto.frames/(now-auto.last)
+			auto.frames=0
+			auto.last=now
+			local target=tonumber(C.PerfAutoTarget) or 30
+			if fps<target then
+				auto.low+=1
+				auto.high=0
+			else
+				auto.low=0
+				if fps>=target+25 then auto.high+=1 else auto.high=0 end
+			end
+			if not auto.boosted and auto.low>=3 then
+				auto.prev={}
+				for _,k in ipairs(BOOST_KEYS) do auto.prev[k]=C[k] C[k]=true end
+				auto.boosted=true
+				applyAll(false)
+				notify("Auto mode: boosts on (FPS "..math.floor(fps)..")")
+			elseif auto.boosted and auto.high>=10 then
+				for k,v in pairs(auto.prev) do C[k]=v end
+				auto.boosted=false
+				auto.prev=nil
+				applyAll(false)
+				notify("Auto mode: boosts restored")
+			end
+		end)
+		PERF.conns[#PERF.conns+1]=auto.conn
+	end
 
 	aPerf:AddSection("Performance Settings")
 	aPerf:AddButton{
@@ -18504,6 +18801,63 @@ do
 		end
 	}
 	aPerf:AddToggle{
+		Name="Hide Player Accessories",
+		Description="Hides other players' hats/items",
+		Default=C.PerfHideAccessories,
+		Callback=function(v) C.PerfHideAccessories=v applyExtras() end
+	}
+	aPerf:AddToggle{
+		Name="Hide Name Tags / Bars",
+		Description="Hides names and health bars",
+		Default=C.PerfHideNameTags,
+		Callback=function(v) C.PerfHideNameTags=v applyExtras() end
+	}
+	aPerf:AddToggle{
+		Name="Remove Terrain Grass",
+		Description="Turns off terrain decoration",
+		Default=C.PerfNoTerrainDeco,
+		Callback=function(v)
+			C.PerfNoTerrainDeco=v
+			if v and not(sethiddenproperty and gethiddenproperty) then
+				notify("Your executor does not support this")
+			end
+			applyExtras()
+		end
+	}
+	aPerf:AddToggle{
+		Name="Disable Sound Reverb",
+		Description="Cheaper audio, same sounds",
+		Default=C.PerfNoReverb,
+		Callback=function(v) C.PerfNoReverb=v applyExtras() end
+	}
+	aPerf:AddDropdown{
+		Name="Hub Update Rate",
+		Description="Speed of hub ESP and tags",
+		Options={"High (60 Hz)","Balanced (36 Hz)","Low (24 Hz)","Potato (15 Hz)"},
+		Default=C.PerfHubRate,
+		Callback=function(v)
+			C.PerfHubRate=v
+			applyHubRate()
+		end
+	}
+	aPerf:AddToggle{
+		Name="Auto Performance Mode",
+		Description="Boosts on when FPS drops",
+		Default=C.PerfAutoMode,
+		Callback=function(v)
+			C.PerfAutoMode=v
+			setAuto(v)
+		end
+	}
+	aPerf:AddSlider{
+		Name="Auto Mode FPS Target",
+		Description="Boost below this FPS",
+		Min=15,
+		Max=60,
+		Default=tonumber(C.PerfAutoTarget) or 30,
+		Callback=function(v) C.PerfAutoTarget=math.clamp(math.floor(tonumber(v) or 30),15,60) end
+	}
+	aPerf:AddToggle{
 		Name="Show FPS Counter",
 		Description="Small FPS number on screen",
 		Default=C.PerfShowFps,
@@ -18535,7 +18889,9 @@ do
 
 	-- Apply saved settings on load
 	task.defer(function()
+		applyHubRate()
 		applyAll(false)
+		if on("PerfAutoMode") then setAuto(true) end
 		if on("PerfFpsCapEnabled") then applyFpsCap() end
 		if on("PerfShowFps") then setFpsCounter(true) end
 	end)
@@ -19618,22 +19974,8 @@ if not aU then aU=aT:match"shorts/([%w-_]+)"end
 return aU
 end
 
-local function IsTikTokUrl(aT)
-if type(aT)~="string"then return false end
-local aU=aT:lower():match"^https?://([^/%?#]+)"
-if not aU then return false end
-aU=aU:gsub(":.*$","")
-return aU=="tiktok.com"or aU:sub(-10)==".tiktok.com"
-end
-
-local function ExtractTikTokID(aT)
-if not IsTikTokUrl(aT)then return nil end
-return aT:match"/video/(%d+)"or aT:match"/photo/(%d+)"
-end
-
 local function FindExistingUserTrack(aT,aU,aV)
 local aW=ExtractYouTubeID(aU)
-local aTikTokID=ExtractTikTokID(aU)
 for aX,aY in pairs(aR[aT])do
 if aU~=""and aY.Url==aU then
 return aX,aY
@@ -19644,12 +19986,6 @@ end
 if aW and aY.Url then
 local aZ=ExtractYouTubeID(aY.Url)
 if aZ and aZ==aW then
-return aX,aY
-end
-end
-if aTikTokID and aY.Url then
-local aZ=ExtractTikTokID(aY.Url)
-if aZ and aZ==aTikTokID then
 return aX,aY
 end
 end
@@ -19682,11 +20018,6 @@ local aV=aT:match"track/([%w]+)"or"Track"
 return"Spotify: "..aV:sub(1,10)
 end
 
-if IsTikTokUrl(aT)then
-local aV=ExtractTikTokID(aT)
-return"TikTok: "..(aV or SimpleHash(aT):sub(1,10))
-end
-
 if aT:find"http"then
 local aV=ExtractYouTubeID(aT)
 if aV then
@@ -19704,146 +20035,50 @@ return(getcustomasset or getsynasset)(aT)
 end
 
 local function EnsureFileExists(aT,aU,aV,aW)
+-- Reverted: no YouTube/SoundCloud/Spotify/TikTok converter (savenow/loader.to was unreliable).
+-- Supports local workspace files and direct .mp3/.ogg HTTP links only.
 local aX=n or http_request or(syn and syn.request)
-local aY=aU and(aU:find"youtube%.com"or aU:find"youtu%.be")
-local aZ=aU and aU:find"soundcloud%.com"
-local a_=aU and aU:find"spotify%.com"
-local aTikTok=aU and IsTikTokUrl(aU)
-
-local a0
 local a1
 
-if aY then
-a0=ExtractYouTubeID(aU)
-if a0 then
-aT="yt_audio_"..a0 ..".mp3"
-else
-aT="yt_audio_unknown_"..tostring(math.random(1000,9999))..".mp3"
+if aU and(aU:find"youtube%.com"or aU:find"youtu%.be"or aU:find"soundcloud%.com"
+	or aU:find"spotify%.com"or aU:find"tiktok%.com"or aU:find"vm%.tiktok")then
+	Notif("Not Supported","YouTube / TikTok / Spotify / SoundCloud links are disabled. Use a local .mp3 or direct audio URL.","Warn",4)
+	return false,nil,nil
 end
-elseif aZ then
-aT="sc_audio_"..SimpleHash(aU)..".mp3"
-elseif a_ then
-aT="sp_audio_"..SimpleHash(aU)..".mp3"
-elseif aTikTok then
-local aID=ExtractTikTokID(aU)
-aT="tt_audio_"..(aID or SimpleHash(aU))..".mp3"
-elseif(not aT or aT=="")and(aU and aU:find"http")then
-aT="custom_audio_"..SimpleHash(aU)..".mp3"
+
+if(not aT or aT=="")and aU and aU:find"http"then
+	aT="custom_audio_"..SimpleHash(aU)..".mp3"
 end
 
 if not aT or aT==""then return false,nil,nil end
 
 while aS[aT]do
-if aV and aW and aP[aV]~=aW then return false,nil,nil end
-task.wait(0.1)
+	if aV and aW and aP[aV]~=aW then return false,nil,nil end
+	task.wait(0.1)
 end
 
 if isfile(aT)and readfile(aT):len()<100 then
-pcall(function()delfile(aT)end)
+	pcall(function()delfile(aT)end)
 end
 
 if not isfile(aT)then
-aS[aT]=true
-
-if aY or aZ or a_ or aTikTok then
-Notif("Downloading Track",aTikTok and"Preparing TikTok audio..."or"Downloading track, please wait...","Notification",3)
-
-local a2="https://p.savenow.to/api/v2/download?format=mp3&url="..UrlEncode(aU)
-local a3={referer=
-"https://en.loader.to/",origin=
-"https://en.loader.to/",
-["user-agent"]="Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-}
-
-local a4,a5=pcall(function()return aX{Url=a2,Method="GET",Headers=a3}end)
-
-if a4 and a5 and a5.StatusCode==200 then
-local a6=g:JSONDecode(a5.Body)
-if a6.title then a1=a6.title end
-if a6.info and a6.info.title then a1=a6.info.title end
-
-local a7=a6.progress_url
-
-if a7 then
-if a7:sub(1,2)=="//"then a7="https:"..a7
-elseif a7:sub(1,1)=="/"then a7="https://p.savenow.to"..a7 end
-
-local a8
-local ba=0
-local bb=os.clock()
-local bc=120
-local bd=0
-
-while bd<bc do
-bd=bd+1
-
-if aV and aW and aP[aV]~=aW then
-aS[aT]=nil
-return false,nil,nil
-end
-
-local be,bf=pcall(function()return aX{Url=a7,Method="GET",Headers=a3}end)
-if be and bf.StatusCode==200 then
-local bg=g:JSONDecode(bf.Body)
-if bg.title and bg.title~=""then a1=bg.title end
-
-if bg.error or bg.text=="Error"or bg.text=="Failed"then
-Notif("Error",aTikTok and"TikTok audio conversion failed or is unsupported by the current service."or"Audio conversion error on server.","Error")
-break
-end
-
-if bg.download_url and bg.download_url~=""then
-a8=bg.download_url
-break
-end
-
-local bh=bg.progress or ba
-if bh then
-local bi=math.floor(bh/10)
-ba=bh
-
-if os.clock()-bb>=10 then
-bb=os.clock()
-Notif("Downloading Track","Converting audio: "..tostring(bi).."%","Notification",2)
-end
-
-if bh>=1000 and(not bg.download_url or bg.download_url=="")then
-Notif("Error","Server provided no download link (service may be unsupported).","Error")
-break
-end
-end
-end
-task.wait(1.5)
-end
-
-if a8 then
-if aV and aW and aP[aV]~=aW then
-aS[aT]=nil
-return false,nil,nil
-end
-
-Notif("Downloading Track","Saving MP3 file...","Notification",2)
-local be,bf=pcall(function()return aX{Url=a8,Method="GET"}end)
-if be and bf.StatusCode==200 then
-writefile(aT,bf.Body)
-end
-end
-else
-Notif("Download Error",aTikTok and"Downloader service did not return a TikTok conversion job; TikTok may not be supported."or"API response error.","Error")
-end
-else
-Notif("Error","Failed to connect to Downloader API.","Error")
-end
-
-elseif aU and aU:find"http"then
-Notif("Downloading Track","Downloading direct MP3...","Notification",2)
-local a2,a3=pcall(function()return aX{Url=aU,Method="GET"}end)
-if a2 and a3 and a3.StatusCode==200 then
-writefile(aT,a3.Body)
-end
-end
-
-aS[aT]=nil
+	aS[aT]=true
+	if aU and aU:find"http"then
+		local lower=aU:lower()
+		if not(lower:find"%.mp3"or lower:find"%.ogg"or lower:find"%.mpeg"or lower:find"audio")then
+			Notif("Direct Audio Only","URL must point to a direct .mp3 / .ogg file.","Warn",3)
+			aS[aT]=nil
+			return false,nil,nil
+		end
+		Notif("Downloading Track","Downloading direct audio file...","Notification",2)
+		local a2,a3=pcall(function()return aX{Url=aU,Method="GET"}end)
+		if a2 and a3 and a3.StatusCode==200 and a3.Body and #a3.Body>100 then
+			writefile(aT,a3.Body)
+		else
+			Notif("Download Error","Could not download direct audio URL.","Error")
+		end
+	end
+	aS[aT]=nil
 end
 
 return isfile(aT),aT,a1
@@ -20119,19 +20354,17 @@ end
 }
 
 aK:AddInput{
-Name="Download/Add Track",
-Description="File Name or URL",
+Name="Add Track",
+Description="Local .mp3 name or direct audio URL",
 Callback=function(aZ)
 aZ=aZ:match"^%s*(.-)%s*$"or""
 if aZ==""then return end
 
-if aZ:lower():find"tiktok%.com/music/"then
-Notif("Unsupported TikTok Link","Paste a TikTok video/share link, not a sound-page link.","Warn")
-return
-end
-
-if(aZ:find"youtube%.com"or aZ:find"youtu%.be"or aZ:find"soundcloud%.com"or aZ:find"spotify%.com"or aZ:lower():find"tiktok%.com")and not aZ:find"^https?://"then
-aZ="https://"..aZ
+-- Block converter-style links (no TikTok / YT / SC / Spotify via savenow)
+if aZ:find"tiktok"or aZ:find"youtube"or aZ:find"youtu%.be"
+	or aZ:find"soundcloud"or aZ:find"spotify"or aZ:find"savenow"or aZ:find"loader%.to"then
+	Notif("Not Supported","TikTok / YouTube / Spotify / SoundCloud links removed. Use a local .mp3 or direct audio URL.","Warn",4)
+	return
 end
 
 local a_=(aZ:find"http://"~=nil)or(aZ:find"https://"~=nil)
@@ -20139,58 +20372,57 @@ local a0=""
 local a1=""
 
 if a_ then
-a1=aZ
+	a1=aZ
 else
-a0=aZ
-if not(a0:lower():match"%.mp3$"or a0:lower():match"%.ogg$")then
-a0=a0 ..".mp3"
-end
+	a0=aZ
+	if not(a0:lower():match"%.mp3$"or a0:lower():match"%.ogg$")then
+		a0=a0 ..".mp3"
+	end
 end
 
 aP[aX.ID]=aP[aX.ID]+1
 local a2=aP[aX.ID]
 
 task.spawn(function()
-local a3,a4=FindExistingUserTrack(aX.ID,a1,a0)
-if a3 and a4 and isfile(a4.File)and readfile(a4.File):len()>100 then
-aO[aX.ID].Mode=a3
-if aU[aX.ID]then
-aU[aX.ID]:UpdateOptions(GetCatOptions(),a3)
-end
-RefreshAll(true,aX.ID)
-Notif("Already Loaded","Track is already downloaded: "..a3,"Notification")
-return
-end
+	local a3,a4=FindExistingUserTrack(aX.ID,a1,a0)
+	if a3 and a4 and isfile(a4.File)and readfile(a4.File):len()>100 then
+		aO[aX.ID].Mode=a3
+		if aU[aX.ID]then
+			aU[aX.ID]:UpdateOptions(GetCatOptions(),a3)
+		end
+		RefreshAll(true,aX.ID)
+		Notif("Already Loaded","Track already added: "..a3,"Notification")
+		return
+	end
 
-local a5,a6,a7=EnsureFileExists(a0,a1,aX.ID,a2)
+	local a5,a6,a7=EnsureFileExists(a0,a1,aX.ID,a2)
 
-if aP[aX.ID]~=a2 then return end
+	if aP[aX.ID]~=a2 then return end
 
-if a5 and a6 then
-local a8=GetCleanTrackName(aZ,a7)local
+	if a5 and a6 then
+		local a8=GetCleanTrackName(aZ,a7)
+		local ba=FindExistingUserTrack(aX.ID,a1,a6)
+		if ba and ba~=a8 then
+			aR[aX.ID][ba]=nil
+		end
 
-ba=FindExistingUserTrack(aX.ID,a1,a6)
-if ba and ba~=a8 then
-aR[aX.ID][ba]=nil
-end
+		aR[aX.ID][a8]={File=a6,Url=a1}
+		SaveUserTracks()
 
-aR[aX.ID][a8]={File=a6,Url=a1}
-SaveUserTracks()
+		if aU[aX.ID]then
+			aU[aX.ID]:UpdateOptions(GetCatOptions(),a8)
+		end
+		aO[aX.ID].Mode=a8
+		RefreshAll(true,aX.ID)
 
-if aU[aX.ID]then
-aU[aX.ID]:UpdateOptions(GetCatOptions(),a8)
-end
-aO[aX.ID].Mode=a8
-RefreshAll(true,aX.ID)
-
-Notif("Success!","Added track: "..a8,"Notification",4)
-else
-if a_ then
-Notif("Download Error","Failed to download audio.","Error")
-else
-Notif("File Not Found","File '"..a0 .."' was not found!","Warn")
-end
-end
+		Notif("Success!","Added track: "..a8,"Notification",4)
+	else
+		if a_ then
+			Notif("Download Error","Failed to add audio URL.","Error")
+		else
+			Notif("File Not Found","File '"..a0 .."' was not found in workspace.","Warn")
+		end
+	end
 end)
 end
 }
